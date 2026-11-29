@@ -7,6 +7,7 @@ Changes:
   3. 5 seconds of invincibility (blinking) after a hit
   4. Power-ups (star, shoes, weapon spit) last twice as long
   5. Walk animation sped up to match the new walk speed
+  7. Level timer disabled (no time-over death)
   6. Knockback on a non-fatal hit: hop away from the hit, tumbling through
      death-animation poses $29 -> $2C (tileset 3), control returns on landing
 
@@ -193,6 +194,8 @@ a.L('ANIM')
 a.w(0x5247)                                 # addq.w #1,d7
 a.w(0xB5FC); a.l(0x9F69)                    # cmpa.l #$9F69,a2
 a.bcc_s(BNE, 'AN_DONE')
+a.w(0x4A6B, 0x0000)                         # tst.w 0(a3)   d-pad left/right held?
+a.bcc_s(BEQ, 'AN_DONE')                     # no: standing pose (game parks counter at 6)
 a.w(0x4A68, 0x0050)                         # tst.w 80(a0)  shoes?
 a.bcc_s(BNE, 'AN_EXTRA')
 a.w(0x0C39, 0x0002); a.l(0xFF1B8A)          # cmpi.b #2,($FF1B8A).l
@@ -265,6 +268,7 @@ patches = [
     (0x9EA6, '7000101AB068', jsr_b(L['ANIMSEL']), 'anim select hook (knockback tileset)'),
     (0x9EAC, '003E', bytes.fromhex('4E71'), 'nop (rest of replaced cmp)'),
     (0xA312, '4EB9000027A2', jsr_b(L['DRAW']), 'player draw hook (tumble pose)'),
+    (0x11DEC, '4A39', bytes.fromhex('4E75'), 'timer countdown disabled (rts)'),
     (0xA2B2, '0400', struct.pack('>H', SHOES_TIME), 'shoes duration'),
     (0xA2C4, '0400', struct.pack('>H', STAR_TIME), 'star duration'),
     (0x11380, '0028', struct.pack('>H', WEAPON_TIME), 'weapon duration'),

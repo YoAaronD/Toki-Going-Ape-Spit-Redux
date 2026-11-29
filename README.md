@@ -16,8 +16,9 @@ A gameplay patch for **Toki: Going Ape Spit** on the Sega Mega Drive / Genesis, 
 | Floor spikes | instant death | hurt + bounce, so you can steer off them |
 | Star / shoes | 1024 frames | 2048 frames |
 | Spit weapons | 40 ticks | 80 ticks |
+| Level timer | counts down, time over = death | removed |
 
-Running out of time is still instant death. Debug invincibility behaves as before.
+There's no time limit. Debug invincibility behaves as before.
 
 ## Applying
 
@@ -25,7 +26,7 @@ Running out of time is still instant death. Debug invincibility behaves as befor
    - CRC32 `D09B1EF1`
    - SHA-1 `1a94cde6392d385271797a6b21ad0eaad920a8da`
 2. Apply `patch/Toki - Going Ape Spit Redux (JuJu Densetsu JP-En).ips` with any IPS patcher (Floating IPS, Lunar IPS, RomPatcher.js).
-3. Expected result: CRC32 `9C3928C6`. The header checksum is already fixed.
+3. Expected result: CRC32 `266FBA3E`. The header checksum is already fixed.
 
 No ROMs are included in this repo.
 
@@ -62,10 +63,11 @@ New code lives in free space at `$7D600` (the ROM is `$FF`-padded from `$7D5B2`)
 | `$9D5C` | enemy body contact → `HURT` (knocked away from the enemy) |
 | `$A888` / `$A9DE` / `$ABE6` | floor / ceiling / wall spike tiles → `HURT` |
 | `$1B4C6` | object/projectile hit → `HURT` |
-| `$11F7E` | time over → kill (also resets hits) |
+| `$11DEC` | level timer countdown disabled |
+| `$11F7E` | time over → kill (also resets hits; unreachable now) |
 | `$A1B8` | per-frame tick: i-frame blink, knockback timer |
 | `$9EA6` | animation select: keeps tileset 3 loaded during knockback |
-| `$9F3E` | walk animation rate |
+| `$9F3E` | walk animation rate (only while the d-pad is held, so the standing pose stays put) |
 | `$A312` | player sprite draw: swaps in the tumble pose (`$29` → `$2C`, mirrored `$6C` / `$6F`) **only while drawing**, so terrain collision keeps using the normal frame's box |
 | `$A2B2` / `$A2C4` / `$11380` | power-up durations |
 
