@@ -1,6 +1,6 @@
 # Toki: Going Ape Spit Redux
 
-A gameplay patch for **Toki: Going Ape Spit** on the Sega Mega Drive / Genesis, built against the Japanese release *JuJu Densetsu (Japan) (En)*.
+A gameplay patch for **Toki: Going Ape Spit** on the Sega Mega Drive / Genesis. It works with both releases: *Toki: Going Ape Spit (USA, Europe)* and the Japanese *JuJu Densetsu (Japan) (En)*.
 
 ## Changes
 
@@ -18,32 +18,52 @@ A gameplay patch for **Toki: Going Ape Spit** on the Sega Mega Drive / Genesis, 
 | Level timer | counts down, time over = death | kept (`TIMER`); time over refills your hearts along with the lost life |
 | HUD | — | **heart life bar** after the clock (spent hearts go grey); weapon icon moved right to make room |
 
-There's no time limit. Debug invincibility behaves as before.
+Debug invincibility behaves as before.
 
 ## Applying
 
-1. Start with **JuJu Densetsu (Japan) (En)**:
-   - CRC32 `D09B1EF1`
-   - SHA-1 `1a94cde6392d385271797a6b21ad0eaad920a8da`
-2. Apply `patch/Toki - Going Ape Spit Redux (JuJu Densetsu JP-En).ips` with any IPS patcher (Floating IPS, Lunar IPS, RomPatcher.js).
-3. Expected result: CRC32 `47A714D2`. The header checksum is already fixed.
+Pick the patch for your ROM and apply it with any IPS patcher (Floating IPS, Lunar IPS, RomPatcher.js). The header checksum is already fixed.
+
+| Your ROM | CRC32 | Patch | Patched CRC32 |
+|---|---|---|---|
+| Toki - Going Ape Spit (USA, Europe) | `7362C3F4` | `patch/Toki Redux - Toki - Going Ape Spit (USA, Europe).ips` | `89B3EF2E` |
+| JuJu Densetsu (Japan) (En) | `D09B1EF1` | `patch/Toki Redux - JuJu Densetsu (Japan) (En).ips` | `47A714D2` |
+
+IPS patches don't check which ROM they're applied to, so check your ROM's CRC32 first: the wrong patch on the wrong ROM will break the game.
 
 No ROMs are included in this repo.
 
 ## Building
 
 ```
-python3 build_patch.py "JuJu Densetsu (Japan) (En).md" out.md out.ips
+python3 build_patch.py <your ROM> out.md out.ips
 ```
+
+The script recognises the release by its CRC32. Addresses in `build_patch.py` are written for the JP ROM; for the USA/Europe ROM each one is translated through `ports.py`.
 
 All the settings are at the top of `build_patch.py`. The heart artwork is in `heart_art.py` as a 16×16 grid of palette indices, so it's easy to edit by hand. Set `LIFE_ICON = 'banana'` to use the game's banana sprite instead.
 
 
 `TIMER`, `DOUBLE_JUMP`, `SPIKES_HURT`, `PIT_LINE`, `LIFE_ICON`, `HUD_COL`, `HURT_VOICE`, `WALK_SPEED`, `MAX_HITS`, `IFRAMES`, `HURT_SFX`, `SPIKE_BOUNCE`, `KNOCK_HOP`, `KNOCK_TIME`, `KNOCK_POSE2`, `KNOCK_MIN`, `STAR_TIME`, `SHOES_TIME`, `WEAPON_TIME`
 
-The script checks the original bytes at every hook before patching, so a ROM that's the wrong version fails loudly instead of being corrupted.
+Settings can also be overridden from the environment as `REDUX_<NAME>`, for example `REDUX_TIMER=False`.
+
+The script checks the original bytes at every hook before patching, so an unexpected ROM fails loudly instead of being corrupted.
+
+## Supporting other releases
+
+The two releases run the same code, shifted around: about `+$1A` near the start, growing to `+$66A` by `$1F000`, then `+$2000` in the sprite data. The graphics banks from `$44000` up, the RAM layout and the free space at `$7D5B2` are identical.
+
+- `xlate.py` translates a JP address by finding short byte windows around it in the other ROM. It skips windows that contain pointers, since those differ between releases, and only accepts a single, unambiguous offset.
+- `tools/make_ports.py <JP ROM> <other ROM>` builds every variant (all settings plus the sound tests) with live translation, and records each address it used into `ports.py`.
+- `build_patch.py` then uses `ports.py`, so building for the USA/Europe ROM doesn't need the JP ROM.
+
+To add a release, add its CRC32 to `VERSIONS` in `build_patch.py` and run `make_ports.py`.
 
 ## How it works
+
+All addresses below are for the JP ROM; see `ports.py` for the USA/Europe equivalents.
+
 
 New code lives in free space at `$7D600` (the ROM is `$FF`-padded from `$7D5B2`).
 
