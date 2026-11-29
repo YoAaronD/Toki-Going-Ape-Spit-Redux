@@ -8,6 +8,7 @@ Changes:
   4. Power-ups (star, shoes, weapon spit) last twice as long
   5. Walk animation sped up to match the new walk speed
   7. Level timer disabled (no time-over death)
+  8. HUD life bar: three bananas where the timer was, greyed out as you take hits
   6. Knockback on a non-fatal hit: hop away from the hit, tumbling through
      death-animation poses $29 -> $2C (tileset 3), control returns on landing
 
@@ -32,6 +33,8 @@ KNOCK_HOP   = 0xFFFC0000   # y velocity of the knockback hop (-4.0, same as an e
 KNOCK_TIME  = 40           # max knockback frames (ends early on landing)
 KNOCK_POSE2 = 10           # frames of pose $29 before switching to $2C
 KNOCK_MIN   = 8            # knockback lasts at least this many frames
+HUD_COL     = 12           # HUD column of the first banana (where TIME used to be)
+BANANA_VRAM = 0xA000       # unused top rows of the window plane -> tile $500
 FREE        = 0x07D600     # free space (ROM is $FF-padded from $7D5B2)
 # ------------------------------------------
 
@@ -48,11 +51,15 @@ class Asm:
         self.fix.append(('s', len(self.b), lab)); self.w(op << 8)
     def bcc_w(self, op, lab):
         self.w(op << 8); self.fix.append(('w', len(self.b), lab)); self.w(0)
+    def lea_lab(self, lab, reg):   # lea (label).l,aN
+        self.w(0x41F9 | (reg << 9)); self.fix.append(('l', len(self.b), lab)); self.l(0)
     def jmp(self, a): self.w(0x4EF9); self.l(a)
     def jsr(self, a): self.w(0x4EB9); self.l(a)
     def done(self):
         for kind, off, lab in self.fix:
             tgt = self.labels[lab]
+            if kind == 'l':
+                self.b[off:off+4] = struct.pack('>I', tgt); continue
             if kind == 's':
                 disp = tgt - (self.org + off + 2)
                 assert -128 <= disp <= 127 and disp != 0, (lab, disp)
@@ -64,6 +71,34 @@ class Asm:
         return bytes(self.b)
 
 BNE, BEQ, BCC, BRA, BSR = 0x66, 0x67, 0x64, 0x60, 0x61
+
+# ---- banana graphics: fruit frame $231 = tiles $64-$67 of the item set at $57C94
+def _decomp(rom, a):
+    hdr = struct.unpack('>H', rom[a:a+2])[0]; a += 2
+    n = hdr & 0x3FFF; sh = 4 - (hdr >> 14); mask = (1 << sh) - 1; out = bytearray()
+    for _ in range(n + 1):
+        fl = rom[a]; a += 1
+        for bit in range(8):
+            if fl & (0x80 >> bit):
+                b = rom[a]; a += 1; src = len(out) - (b >> sh) - 1
+                for i in range((b & mask) + 1): out.append(out[src + i])
+            else:
+                out.append(rom[a]); a += 1
+    return bytes(out)
+def _grey(tiles):
+    # yellow(1)->light grey(4), highlight(4)->4, shade(8)->outline(9)
+    m = {1: 4, 4: 4, 8: 9}
+    out = bytearray()
+    for b in tiles:
+        hi, lo = b >> 4, b & 15
+        out.append((m.get(hi, hi) << 4) | m.get(lo, lo))
+    return bytes(out)
+_src = open(sys.argv[1], 'rb').read() if len(sys.argv) > 1 else None
+BANANA_TILES = b''
+if _src:
+    _t = _decomp(_src, 0x57C94 + 4)[4*32:8*32]
+    BANANA_TILES = _t + _grey(_t)
+    assert len(BANANA_TILES) == 256
 
 a = Asm(FREE)
 # ---- HURT: a0 = player. Replaces calls to the kill routine $ABF0 for damage sources.
@@ -248,6 +283,43 @@ a.w(0x205F)                                 # movea.l (sp)+,a0
 a.w(0x3140, 0x0002)                         # move.w d0,2(a0)
 a.w(0x4E75)
 
+# ---- HUD life bar (replaces the timer draw at $11C60..$11C8B)
+# 3 bananas (frame $231 tiles) in HUD rows 25-26; spent ones drawn grey.
+def vcmd(addr): return 0x40000000 | ((addr & 0x3FFF) << 16) | (addr >> 14)
+BT = BANANA_VRAM // 32
+a.L('LIFEBAR')
+a.w(0x40E7)                                 # move sr,-(sp)
+a.w(0x48E7, 0xF0E0)                         # movem.l d0-d3/a0-a2,-(sp)
+a.w(0x46FC, 0x2700)                         # move #$2700,sr
+a.w(0x43F9); a.l(0xC00004)                  # lea $C00004,a1
+a.w(0x45F9); a.l(0xC00000)                  # lea $C00000,a2
+a.w(0x22BC); a.l(vcmd(BANANA_VRAM))         # move.l #cmd,(a1)
+a.lea_lab('BANANAS', 0)                     # lea BANANAS,a0
+a.w(0x703F)                                 # moveq #63,d0
+a.L('LB_UP'); a.w(0x2498)                   # move.l (a0)+,(a2)
+a.w(0x51C8); a.fix.append(('w', len(a.b), 'LB_UP')); a.w(0)   # dbf d0,LB_UP
+a.w(0x7200 | MAX_HITS)                      # moveq #MAX,d1
+a.w(0x9279); a.l(0xFF1D2E)                  # sub.w ($FF1D2E).l,d1   bananas left
+for row, (t0, t1) in ((25, (0, 2)), (26, (1, 3))):
+    a.w(0x22BC); a.l(vcmd(0xA000 + row*128 + HUD_COL*2))   # move.l #cmd,(a1)
+    a.w(0x7400)                             # moveq #0,d2   banana index
+    lab = f'LB_R{row}'; a.L(lab)
+    a.w(0x363C, 0xE000 | (BT + 0))          # move.w #yellow base,d3
+    a.w(0xB441)                             # cmp.w d1,d2
+    a.bcc_s(0x6D, lab + 'Y')                # blt: still have it
+    a.w(0x363C, 0xE000 | (BT + 4))          # grey base
+    a.L(lab + 'Y')
+    a.w(0x3003); a.w(0x0640, t0); a.w(0x3480)   # move.w d3,d0 / addi.w #t0,d0 / move.w d0,(a2)
+    a.w(0x3003); a.w(0x0640, t1); a.w(0x3480)   # right column
+    a.w(0x5242)                             # addq.w #1,d2
+    a.w(0x0C42, MAX_HITS)                   # cmpi.w #MAX,d2
+    a.bcc_s(0x6D, lab)                      # blt
+a.w(0x4CDF, 0x070F)                         # movem.l (sp)+,d0-d3/a0-a2
+a.w(0x46DF)                                 # move (sp)+,sr
+a.w(0x4E75)
+a.L('BANANAS')
+a.b += BANANA_TILES
+
 code = a.done()
 L = a.labels
 
@@ -268,6 +340,10 @@ patches = [
     (0x9EA6, '7000101AB068', jsr_b(L['ANIMSEL']), 'anim select hook (knockback tileset)'),
     (0x9EAC, '003E', bytes.fromhex('4E71'), 'nop (rest of replaced cmp)'),
     (0xA312, '4EB9000027A2', jsr_b(L['DRAW']), 'player draw hook (tumble pose)'),
+    (0x11C60, '43F900005788', jsr_b(L['LIFEBAR']), 'HUD: life bar instead of timer'),
+    (0x11C66, '2C59', bytes.fromhex('6024'), 'bra.s $11C8C (skip old timer draw)'),
+    (0x562C, '54494D45', b'    ', 'HUD label TIME -> blank'),
+    (0x5654, '783A7878', b'    ', 'HUD x:xx -> blank'),
     (0x11DEC, '4A39', bytes.fromhex('4E75'), 'timer countdown disabled (rts)'),
     (0xA2B2, '0400', struct.pack('>H', SHOES_TIME), 'shoes duration'),
     (0xA2C4, '0400', struct.pack('>H', STAR_TIME), 'star duration'),
