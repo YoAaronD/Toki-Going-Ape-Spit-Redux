@@ -2,8 +2,6 @@
 
 A gameplay patch for **Toki: Going Ape Spit** on the Sega Mega Drive / Genesis, built against the Japanese release *JuJu Densetsu (Japan) (En)*.
 
-> ⚠️ **Not yet tested on hardware or in an emulator.** It was built by disassembling and patching the 68000 code directly. Please report anything odd.
-
 ## Changes
 
 | | Original | Redux |
