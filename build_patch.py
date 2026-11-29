@@ -8,7 +8,8 @@ Changes:
   4. Power-ups (star, shoes, weapon spit) last twice as long
   5. Walk animation sped up to match the new walk speed
   7. Level timer disabled (no time-over death)
-  9. Double jump (DOUBLE_JUMP)
+  9. Double jump (DOUBLE_JUMP, off by default)
+ 10. Hearts persist across section changes
   8. HUD life bar: three hearts where the timer was, greyed out as you take hits
   6. Knockback on a non-fatal hit: hop away from the hit, tumbling through
      death-animation poses $29 -> $2C (tileset 3), control returns on landing
@@ -383,6 +384,21 @@ a.w(0x4239); a.l(DJ_FLAG)                   # clr.b flag
 a.w(0x0800, 0x0002)                         # btst #2,d0   (restore Z=0)
 a.w(0x4E75)
 
+# ---- keep the hit count across section changes (hooked at $2820, the object-area clear)
+# The game wipes $FF1CD4-$FF43D2 (player + all objects) when it redraws for a new section,
+# which used to refill the hearts. Death already resets the count via KILL.
+a.L('CLEARKEEP')
+a.w(0x3F39); a.l(0xFF1D2E)                  # move.w ($FF1D2E).l,-(sp)   hits taken
+a.w(0x41F9); a.l(0xFF1CD4)                  # lea $FF1CD4,a0
+a.w(0x43F9); a.l(0xFF43D2)                  # lea $FF43D2,a1
+a.w(0x7000)                                 # moveq #0,d0
+a.L('CK_LOOP')
+a.w(0x10C0)                                 # move.b d0,(a0)+
+a.w(0xB1C9)                                 # cmpa.l a1,a0
+a.bcc_s(BNE, 'CK_LOOP')
+a.w(0x33DF); a.l(0xFF1D2E)                  # move.w (sp)+,($FF1D2E).l
+a.w(0x4E75)
+
 code = a.done()
 L = a.labels
 
@@ -409,6 +425,7 @@ patches = [
     (0x5654, '783A7878', b'    ', 'HUD x:xx -> blank'),
     *([(0x9882, '302800360800', jsr_b(L['DJ']), 'double jump hook'),
        (0x9888, '0002', bytes.fromhex('4E71'), 'nop (rest of btst)')] if DOUBLE_JUMP else []),
+    (0x2820, '41F900FF1CD4', jmp_b(L['CLEARKEEP']), 'object clear keeps hit count'),
     (0x11DEC, '4A39', bytes.fromhex('4E75'), 'timer countdown disabled (rts)'),
     (0xA2B2, '0400', struct.pack('>H', SHOES_TIME), 'shoes duration'),
     (0xA2C4, '0400', struct.pack('>H', STAR_TIME), 'star duration'),

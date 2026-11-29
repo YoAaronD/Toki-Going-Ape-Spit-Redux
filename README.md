@@ -10,7 +10,7 @@ A gameplay patch for **Toki: Going Ape Spit** on the Sega Mega Drive / Genesis, 
 |---|---|---|
 | Walk speed | 1.0 px/frame | 1.5 px/frame (shoes and underwater still add ×1.5 on top) |
 | Walk animation | fixed rate | sped up to match the walk speed (no foot sliding) |
-| Health | one hit kills | dies on the **3rd** hit in a life |
+| Health | one hit kills | dies on the **3rd** hit in a life; hearts carry over between stage sections and levels, and refill when you lose a life |
 | After a hit | — | **5 s** of invincibility, with Toki blinking, plus the enemy apes' "oof" (voice 3) |
 | Knockback | — | hops away from the hit, tumbling through two poses from the death animation, and control comes back on landing (no knockback underwater) |
 | Double jump | — | optional: one extra jump in mid-air, recharged on landing (`DOUBLE_JUMP`, off by default) |
@@ -27,7 +27,7 @@ There's no time limit. Debug invincibility behaves as before.
    - CRC32 `D09B1EF1`
    - SHA-1 `1a94cde6392d385271797a6b21ad0eaad920a8da`
 2. Apply `patch/Toki - Going Ape Spit Redux (JuJu Densetsu JP-En).ips` with any IPS patcher (Floating IPS, Lunar IPS, RomPatcher.js).
-3. Expected result: CRC32 `3B021840`. The header checksum is already fixed.
+3. Expected result: CRC32 `8D00259E`. The header checksum is already fixed.
 
 No ROMs are included in this repo.
 
@@ -67,6 +67,7 @@ New code lives in free space at `$7D600` (the ROM is `$FF`-padded from `$7D5B2`)
 | `$9D5C` | enemy body contact → `HURT` (knocked away from the enemy) |
 | `$A888` / `$A9DE` / `$ABE6` | floor / ceiling / wall spike tiles → `HURT` |
 | `$1B4C6` | object/projectile hit → `HURT` |
+| `$2820` | object-area clear (section changes) keeps the hit count |
 | `$11DEC` | level timer countdown disabled |
 | `$11C60` | HUD: draws the heart life bar instead of the timer (tiles `$5D8–$5DF` at VRAM `$BB00`, the gap between the item tiles and the sprite table; the background uses palette-3 slot 12, near-black, so the HUD stays opaque) |
 | `$562C` / `$5654` | HUD text `TIME` / `x:xx` blanked |
