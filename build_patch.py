@@ -10,6 +10,8 @@ Changes:
   7. Level timer disabled (no time-over death)
   9. Double jump (DOUBLE_JUMP, off by default)
  10. Hearts persist across section changes
+ 11. Pits stay deadly: a deadly-floor tile touched below the top of the HUD is a pit (instant death);
+     one in view is spikes (hurt + bounce)
   8. HUD life bar: three hearts where the timer was, greyed out as you take hits
   6. Knockback on a non-fatal hit: hop away from the hit, tumbling through
      death-animation poses $29 -> $2C (tileset 3), control returns on landing
@@ -29,6 +31,7 @@ IFRAMES     = 300          # 5 s at 60 Hz
 HURT_SFX    = 3            # sound played on a non-fatal hit
 HURT_VOICE  = True         # True: HURT_SFX is a VOICE (options-menu voice test, via $40D4); 3 = enemy ape "oof"
                            # False: HURT_SFX is a regular sound effect (via $40BC)
+PIT_LINE    = 0xC0         # deadly floor touched at/below this screen line (top of the HUD) = pit: instant death
 SPIKE_BOUNCE = 0xFFFA0000  # y velocity when bounced off floor spikes (-6.0 = normal jump)
 STAR_TIME   = 0x0800       # original $0400
 SHOES_TIME  = 0x0800       # original $0400
@@ -180,7 +183,15 @@ a.L('EH_DEAD'); a.w(0x4E75)
 
 # ---- floor spikes (was bsr $ABF0 at $A888)
 a.L('SPIKEFLOOR')
+a.w(0x3028, 0x001C)                         # move.w 28(a0),d0      feet y
+a.w(0x9079); a.l(0xFF1BC8)                  # sub.w ($FF1BC8).l,d0  - camera y = screen line
+a.w(0x0C40, PIT_LINE)                       # cmpi.w #PIT_LINE,d0
+a.bcc_s(0x6D, 'SF_SPIKE')                   # blt: visible -> spikes
+a.bcc_w(BSR, 'KILL')                        # out of sight -> pit: instant death
+a.bcc_s(BRA, 'SF_CHECK')
+a.L('SF_SPIKE')
 a.bcc_w(BSR, 'HURT')
+a.L('SF_CHECK')
 a.w(0x0828, 0x0000, 0x0036)                 # btst #0,54(a0)
 a.bcc_s(BEQ, 'SF_ALIVE')
 a.jmp(0xA3FC)
