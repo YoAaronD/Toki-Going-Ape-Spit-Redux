@@ -22,7 +22,9 @@ Debug invincibility behaves as before.
 
 ## Applying
 
-Pick the patch for your ROM and apply it with any IPS patcher (Floating IPS, Lunar IPS, RomPatcher.js). The header checksum is already fixed.
+The easiest way is the **[online patcher](https://yoaarond.github.io/Toki-Going-Ape-Spit-Redux/)**. Drop in your ROM (a zip is fine): it detects the release, applies the right patch and verifies the result. It all runs in your browser, and nothing is uploaded.
+
+Or pick the patch for your ROM and apply it yourself with any IPS patcher (Floating IPS, Lunar IPS, RomPatcher.js). The header checksum is already fixed.
 
 | Your ROM | CRC32 | Patch | Patched CRC32 |
 |---|---|---|---|
@@ -104,6 +106,8 @@ The original kill routine is `$ABF0`.
 `SFX_TEST=1 python3 build_patch.py ...` builds a sound-finder ROM: every hit plays the next sound-effect ID and shows it on the HUD (`SFX_BASE=46` starts at 47). Voices are separate and play through `$40D4`; the game's own options-menu **VOICE** test uses the same numbers.
 
 ## Tools
+
+- `docs/index.html`: the online patcher (GitHub Pages). Rebuild it after changing patches: `python3 tools/make_patcher.py <JP ROM> <USA/Europe ROM>`
 
 - `tools/dis68k.py`: small 68000 disassembler (`python3 tools/dis68k.py rom start end`)
 - `tools/render_frames.py`: renders player sprite frames straight from the ROM (includes the game's LZ-style decompressor from `$3548`)
