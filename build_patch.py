@@ -7,12 +7,12 @@ Changes:
   3. 5 seconds of invincibility (blinking) after a hit
   4. Power-ups (star, shoes, weapon spit) last twice as long
   5. Walk animation sped up to match the new walk speed
-  7. Level timer disabled (no time-over death)
+  7. Level timer kept (TIMER=True; time over = death and refills hearts) - or disabled with TIMER=False
   9. Double jump (DOUBLE_JUMP, off by default)
  10. Hearts persist across section changes
  11. Spikes and pits kill instantly (SPIKES_HURT=False). With SPIKES_HURT=True, visible
      spikes cost a heart instead, and a deadly floor below the top of the HUD still counts as a pit
-  8. HUD life bar: three hearts where the timer was, greyed out as you take hits
+  8. HUD life bar: three hearts after the clock (weapon icon moved right), greyed out as you take hits
   6. Knockback on a non-fatal hit: hop away from the hit, tumbling through
      death-animation poses $29 -> $2C (tileset 3), control returns on landing
 
@@ -43,9 +43,12 @@ KNOCK_TIME  = 40           # max knockback frames (ends early on landing)
 KNOCK_POSE2 = 10           # frames of pose $29 before switching to $2C
 KNOCK_MIN   = 8            # knockback lasts at least this many frames
 DOUBLE_JUMP = False        # one extra jump in mid-air (resets on landing)
-DJ_FLAG     = 0xFF1B83     # old timer 'seconds' byte, unused now that the timer is gone
+DJ_FLAG     = 0xFF1B83     # 'air jump used' byte: only free when TIMER is off (it's the timer's seconds byte)
 LIFE_ICON   = 'heart'      # 'heart' (custom art in heart_art.py) or 'banana' (fruit frame $231)
-HUD_COL     = 12           # HUD column of the first banana (where TIME used to be)
+TIMER       = True         # keep the level timer (time over = death, which also refills hearts)
+HUD_COL     = 17 if TIMER else 12   # HUD column of the first heart: after the clock, or where TIME was
+ICON_COL    = 24 if TIMER else 21   # weapon icon column (original 21) - moved right to make room
+assert not (TIMER and DOUBLE_JUMP), 'DJ_FLAG lives in the timer RAM: pick another free byte first'
 BANANA_VRAM = 0xBB00       # tiles $5D8-$5DF: free gap between item tiles ($5C0-$5D7) and the sprite table ($BC00)
 import os
 SFX_TEST    = os.environ.get('SFX_TEST') == '1'   # sound-finder build: each hit plays the next sound id
@@ -115,7 +118,7 @@ BANANA_TILES = b''
 if _src:
     if LIFE_ICON == 'banana':
         _t = _decomp(_src, 0x57C94 + 4)[4*32:8*32]
-        _t = bytes(((b >> 4 or 12) << 4) | ((b & 15) or 12) for b in _t)   # opaque background
+        _t = bytes(((b >> 4 or 5) << 4) | ((b & 15) or 5) for b in _t)   # opaque black background (slot 5)
         BANANA_TILES = _t + _grey(_t)
     else:
         import os
@@ -322,7 +325,10 @@ a.w(0x205F)                                 # movea.l (sp)+,a0
 a.w(0x3140, 0x0002)                         # move.w d0,2(a0)
 a.w(0x4E75)
 
-# ---- HUD life bar (replaces the timer draw at $11C60..$11C8B)
+# ---- HUD life bar: drawn after the FOOD counter (hook at $11CD4), or in place of the timer draw
+a.L('LIFE2')
+a.jsr(0x31AC)                               # the FOOD digits this call replaced
+# ...falls straight through into LIFEBAR
 # 3 bananas (frame $231 tiles) in HUD rows 25-26; spent ones drawn grey.
 def vcmd(addr): return 0x40000000 | ((addr & 0x3FFF) << 16) | (addr >> 14)
 BT = BANANA_VRAM // 32
@@ -435,14 +441,17 @@ patches = [
     (0x9EA6, '7000101AB068', jsr_b(L['ANIMSEL']), 'anim select hook (knockback tileset)'),
     (0x9EAC, '003E', bytes.fromhex('4E71'), 'nop (rest of replaced cmp)'),
     (0xA312, '4EB9000027A2', jsr_b(L['DRAW']), 'player draw hook (tumble pose)'),
-    (0x11C60, '43F900005788', jsr_b(L['LIFEBAR']), 'HUD: life bar instead of timer'),
-    (0x11C66, '2C59', bytes.fromhex('6024'), 'bra.s $11C8C (skip old timer draw)'),
-    (0x562C, '54494D45', b'    ', 'HUD label TIME -> blank'),
-    (0x5654, '783A7878', b'    ', 'HUD x:xx -> blank'),
+    *([(0x11CD4, '4EB9000031AC', jsr_b(L['LIFE2']), 'HUD: FOOD digits, then the life bar'),
+       (0x57E8, '0000ACAA', struct.pack('>I', 0xAC80 + ICON_COL*2), 'HUD weapon icon position')]
+      if TIMER else
+      [(0x11C60, '43F900005788', jsr_b(L['LIFEBAR']), 'HUD: life bar instead of timer'),
+       (0x11C66, '2C59', bytes.fromhex('6024'), 'bra.s $11C8C (skip old timer draw)'),
+       (0x562C, '54494D45', b'    ', 'HUD label TIME -> blank'),
+       (0x5654, '783A7878', b'    ', 'HUD x:xx -> blank')]),
     *([(0x9882, '302800360800', jsr_b(L['DJ']), 'double jump hook'),
        (0x9888, '0002', bytes.fromhex('4E71'), 'nop (rest of btst)')] if DOUBLE_JUMP else []),
     (0x2820, '41F900FF1CD4', jmp_b(L['CLEARKEEP']), 'object clear keeps hit count'),
-    (0x11DEC, '4A39', bytes.fromhex('4E75'), 'timer countdown disabled (rts)'),
+    *([] if TIMER else [(0x11DEC, '4A39', bytes.fromhex('4E75'), 'timer countdown disabled (rts)')]),
     (0xA2B2, '0400', struct.pack('>H', SHOES_TIME), 'shoes duration'),
     (0xA2C4, '0400', struct.pack('>H', STAR_TIME), 'star duration'),
     (0x11380, '0028', struct.pack('>H', WEAPON_TIME), 'weapon duration'),

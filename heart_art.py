@@ -1,7 +1,7 @@
 # 16x16 heart for the HUD life bar.
 # Palette-3 indices (level 1): 9 = dark outline, 3 = red-orange, 4 = light grey shine.
-# '.' = background: filled with BG (palette-3 slot 12, near-black) so the HUD stays
-#       opaque -- colour 0 would be see-through and show the stage behind the HUD
+# '.' = background: filled with BG (palette-3 slot 5, pure black $000 -- the sprite palette
+#       at $127E) so the HUD stays black; colour 0 would show the stage through the HUD
 HEART = [
     "................",
     "..9999....9999..",
@@ -22,7 +22,7 @@ HEART = [
 ]
 # spent heart: red -> light grey, shine -> light grey, outline kept
 GREY = {'3': '4', '4': '4'}
-BG = 12
+BG = 5
 
 
 def grid(rows, grey=False):

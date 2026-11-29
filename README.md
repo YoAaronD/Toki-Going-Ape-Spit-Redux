@@ -15,7 +15,8 @@ A gameplay patch for **Toki: Going Ape Spit** on the Sega Mega Drive / Genesis, 
 | Spikes and pits | instant death | still instant death (optional `SPIKES_HURT`: visible spikes cost a heart and bounce you, and a deadly floor below the top of the HUD still counts as a pit) |
 | Star / shoes | 1024 frames | 2048 frames |
 | Spit weapons | 40 ticks | 80 ticks |
-| Level timer | counts down, time over = death | removed; the HUD shows a **heart life bar** in its place (spent hearts go grey) |
+| Level timer | counts down, time over = death | kept (`TIMER`); time over refills your hearts along with the lost life |
+| HUD | — | **heart life bar** after the clock (spent hearts go grey); weapon icon moved right to make room |
 
 There's no time limit. Debug invincibility behaves as before.
 
@@ -25,7 +26,7 @@ There's no time limit. Debug invincibility behaves as before.
    - CRC32 `D09B1EF1`
    - SHA-1 `1a94cde6392d385271797a6b21ad0eaad920a8da`
 2. Apply `patch/Toki - Going Ape Spit Redux (JuJu Densetsu JP-En).ips` with any IPS patcher (Floating IPS, Lunar IPS, RomPatcher.js).
-3. Expected result: CRC32 `0998EDCC`. The header checksum is already fixed.
+3. Expected result: CRC32 `47A714D2`. The header checksum is already fixed.
 
 No ROMs are included in this repo.
 
@@ -38,7 +39,7 @@ python3 build_patch.py "JuJu Densetsu (Japan) (En).md" out.md out.ips
 All the settings are at the top of `build_patch.py`. The heart artwork is in `heart_art.py` as a 16×16 grid of palette indices, so it's easy to edit by hand. Set `LIFE_ICON = 'banana'` to use the game's banana sprite instead.
 
 
-`DOUBLE_JUMP`, `SPIKES_HURT`, `PIT_LINE`, `LIFE_ICON`, `HUD_COL`, `HURT_VOICE`, `WALK_SPEED`, `MAX_HITS`, `IFRAMES`, `HURT_SFX`, `SPIKE_BOUNCE`, `KNOCK_HOP`, `KNOCK_TIME`, `KNOCK_POSE2`, `KNOCK_MIN`, `STAR_TIME`, `SHOES_TIME`, `WEAPON_TIME`
+`TIMER`, `DOUBLE_JUMP`, `SPIKES_HURT`, `PIT_LINE`, `LIFE_ICON`, `HUD_COL`, `HURT_VOICE`, `WALK_SPEED`, `MAX_HITS`, `IFRAMES`, `HURT_SFX`, `SPIKE_BOUNCE`, `KNOCK_HOP`, `KNOCK_TIME`, `KNOCK_POSE2`, `KNOCK_MIN`, `STAR_TIME`, `SHOES_TIME`, `WEAPON_TIME`
 
 The script checks the original bytes at every hook before patching, so a ROM that's the wrong version fails loudly instead of being corrupted.
 
@@ -54,7 +55,7 @@ New code lives in free space at `$7D600` (the ROM is `$FF`-padded from `$7D5B2`)
 | `$FF1D2E` | `90(a0)` | hits taken this life |
 | `$FF1D30` | `92(a0)` | knockback timer |
 | `$FF1D32` | `94(a0)` | knockback direction |
-| `$FF1B83` | — | air jump used (was the timer's seconds byte) |
+| `$FF1B83` | — | air jump used (borrows the timer's seconds byte, so `DOUBLE_JUMP` needs `TIMER=False` for now) |
 
 **Hooks into the original code:**
 
@@ -66,9 +67,9 @@ New code lives in free space at `$7D600` (the ROM is `$FF`-padded from `$7D5B2`)
 | `$A888` / `$A9DE` / `$ABE6` | floor / ceiling / wall spike tiles → `KILL` (resets hearts). Pits use the same deadly-floor tiles (`$58`, `$59`, `$73`, `$75`). With `SPIKES_HURT`, the floor handler checks the screen line: at or below `PIT_LINE` (the HUD) it's a pit, otherwise `HURT` + bounce |
 | `$1B4C6` | object/projectile hit → `HURT` |
 | `$2820` | object-area clear (section changes) keeps the hit count |
-| `$11DEC` | level timer countdown disabled |
-| `$11C60` | HUD: draws the heart life bar instead of the timer (tiles `$5D8–$5DF` at VRAM `$BB00`, the gap between the item tiles and the sprite table; the background uses palette-3 slot 12, near-black, so the HUD stays opaque) |
-| `$562C` / `$5654` | HUD text `TIME` / `x:xx` blanked |
+| `$11CD4` | HUD: after the FOOD digits, draws the heart life bar at column 17 (tiles `$5D8–$5DF` at VRAM `$BB00`, the gap between the item tiles and the sprite table; the background is sprite-palette slot 5, pure black, so the HUD stays black) |
+| `$57E8` | HUD weapon icon moved from column 21 to 24 |
+| (`TIMER=False`) | `$11DEC` stops the countdown, `$11C60` draws the hearts in place of the clock, `$562C` / `$5654` blank `TIME` / `x:xx` |
 | `$11F7E` | time over → kill (also resets hits; unreachable now) |
 | `$A1B8` | per-frame tick: i-frame blink, knockback timer |
 | `$9EA6` | animation select: keeps tileset 3 loaded during knockback |
