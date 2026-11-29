@@ -8,7 +8,7 @@ Changes:
   4. Power-ups (star, shoes, weapon spit) last twice as long
   5. Walk animation sped up to match the new walk speed
   7. Level timer disabled (no time-over death)
-  8. HUD life bar: three bananas where the timer was, greyed out as you take hits
+  8. HUD life bar: three hearts where the timer was, greyed out as you take hits
   6. Knockback on a non-fatal hit: hop away from the hit, tumbling through
      death-animation poses $29 -> $2C (tileset 3), control returns on landing
 
@@ -33,6 +33,7 @@ KNOCK_HOP   = 0xFFFC0000   # y velocity of the knockback hop (-4.0, same as an e
 KNOCK_TIME  = 40           # max knockback frames (ends early on landing)
 KNOCK_POSE2 = 10           # frames of pose $29 before switching to $2C
 KNOCK_MIN   = 8            # knockback lasts at least this many frames
+LIFE_ICON   = 'heart'      # 'heart' (custom art in heart_art.py) or 'banana' (fruit frame $231)
 HUD_COL     = 12           # HUD column of the first banana (where TIME used to be)
 BANANA_VRAM = 0xA000       # unused top rows of the window plane -> tile $500
 FREE        = 0x07D600     # free space (ROM is $FF-padded from $7D5B2)
@@ -96,8 +97,14 @@ def _grey(tiles):
 _src = open(sys.argv[1], 'rb').read() if len(sys.argv) > 1 else None
 BANANA_TILES = b''
 if _src:
-    _t = _decomp(_src, 0x57C94 + 4)[4*32:8*32]
-    BANANA_TILES = _t + _grey(_t)
+    if LIFE_ICON == 'banana':
+        _t = _decomp(_src, 0x57C94 + 4)[4*32:8*32]
+        BANANA_TILES = _t + _grey(_t)
+    else:
+        import os
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import heart_art
+        BANANA_TILES = heart_art.tiles(heart_art.HEART) + heart_art.tiles(heart_art.HEART, grey=True)
     assert len(BANANA_TILES) == 256
 
 a = Asm(FREE)

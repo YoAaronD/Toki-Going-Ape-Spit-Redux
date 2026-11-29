@@ -16,7 +16,7 @@ A gameplay patch for **Toki: Going Ape Spit** on the Sega Mega Drive / Genesis, 
 | Floor spikes | instant death | hurt + bounce, so you can steer off them |
 | Star / shoes | 1024 frames | 2048 frames |
 | Spit weapons | 40 ticks | 80 ticks |
-| Level timer | counts down, time over = death | removed; the HUD shows a **banana life bar** in its place (spent bananas go grey) |
+| Level timer | counts down, time over = death | removed; the HUD shows a **heart life bar** in its place (spent hearts go grey) |
 
 There's no time limit. Debug invincibility behaves as before.
 
@@ -26,7 +26,7 @@ There's no time limit. Debug invincibility behaves as before.
    - CRC32 `D09B1EF1`
    - SHA-1 `1a94cde6392d385271797a6b21ad0eaad920a8da`
 2. Apply `patch/Toki - Going Ape Spit Redux (JuJu Densetsu JP-En).ips` with any IPS patcher (Floating IPS, Lunar IPS, RomPatcher.js).
-3. Expected result: CRC32 `9C252207`. The header checksum is already fixed.
+3. Expected result: CRC32 `6A226157`. The header checksum is already fixed.
 
 No ROMs are included in this repo.
 
@@ -36,9 +36,10 @@ No ROMs are included in this repo.
 python3 build_patch.py "JuJu Densetsu (Japan) (En).md" out.md out.ips
 ```
 
-All the settings are at the top of `build_patch.py`:
+All the settings are at the top of `build_patch.py`. The heart artwork is in `heart_art.py` as a 16×16 grid of palette indices, so it's easy to edit by hand. Set `LIFE_ICON = 'banana'` to use the game's banana sprite instead.
 
-`WALK_SPEED`, `MAX_HITS`, `IFRAMES`, `HURT_SFX`, `SPIKE_BOUNCE`, `KNOCK_HOP`, `KNOCK_TIME`, `KNOCK_POSE2`, `KNOCK_MIN`, `STAR_TIME`, `SHOES_TIME`, `WEAPON_TIME`
+
+`LIFE_ICON`, `HUD_COL`, `WALK_SPEED`, `MAX_HITS`, `IFRAMES`, `HURT_SFX`, `SPIKE_BOUNCE`, `KNOCK_HOP`, `KNOCK_TIME`, `KNOCK_POSE2`, `KNOCK_MIN`, `STAR_TIME`, `SHOES_TIME`, `WEAPON_TIME`
 
 The script checks the original bytes at every hook before patching, so a ROM that's the wrong version fails loudly instead of being corrupted.
 
@@ -64,7 +65,7 @@ New code lives in free space at `$7D600` (the ROM is `$FF`-padded from `$7D5B2`)
 | `$A888` / `$A9DE` / `$ABE6` | floor / ceiling / wall spike tiles → `HURT` |
 | `$1B4C6` | object/projectile hit → `HURT` |
 | `$11DEC` | level timer countdown disabled |
-| `$11C60` | HUD: draws the banana life bar instead of the timer (tiles uploaded to the unused top of the window plane, `$A000` = tile `$500`) |
+| `$11C60` | HUD: draws the heart life bar instead of the timer (tiles uploaded to the unused top of the window plane, `$A000` = tile `$500`) |
 | `$562C` / `$5654` | HUD text `TIME` / `x:xx` blanked |
 | `$11F7E` | time over → kill (also resets hits; unreachable now) |
 | `$A1B8` | per-frame tick: i-frame blink, knockback timer |
