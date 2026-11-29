@@ -13,6 +13,7 @@ A gameplay patch for **Toki: Going Ape Spit** on the Sega Mega Drive / Genesis, 
 | Health | one hit kills | dies on the **3rd** hit in a life |
 | After a hit | — | **5 s** of invincibility, with Toki blinking, plus the enemy apes' "oof" (voice 3) |
 | Knockback | — | hops away from the hit, tumbling through two poses from the death animation, and control comes back on landing (no knockback underwater) |
+| Double jump | — | one extra jump in mid-air, recharged on landing (`DOUBLE_JUMP`) |
 | Floor spikes | instant death | hurt + bounce, so you can steer off them |
 | Star / shoes | 1024 frames | 2048 frames |
 | Spit weapons | 40 ticks | 80 ticks |
@@ -26,7 +27,7 @@ There's no time limit. Debug invincibility behaves as before.
    - CRC32 `D09B1EF1`
    - SHA-1 `1a94cde6392d385271797a6b21ad0eaad920a8da`
 2. Apply `patch/Toki - Going Ape Spit Redux (JuJu Densetsu JP-En).ips` with any IPS patcher (Floating IPS, Lunar IPS, RomPatcher.js).
-3. Expected result: CRC32 `77001348`. The header checksum is already fixed.
+3. Expected result: CRC32 `2A7CD5C6`. The header checksum is already fixed.
 
 No ROMs are included in this repo.
 
@@ -39,7 +40,7 @@ python3 build_patch.py "JuJu Densetsu (Japan) (En).md" out.md out.ips
 All the settings are at the top of `build_patch.py`. The heart artwork is in `heart_art.py` as a 16×16 grid of palette indices, so it's easy to edit by hand. Set `LIFE_ICON = 'banana'` to use the game's banana sprite instead.
 
 
-`LIFE_ICON`, `HUD_COL`, `HURT_VOICE`, `WALK_SPEED`, `MAX_HITS`, `IFRAMES`, `HURT_SFX`, `SPIKE_BOUNCE`, `KNOCK_HOP`, `KNOCK_TIME`, `KNOCK_POSE2`, `KNOCK_MIN`, `STAR_TIME`, `SHOES_TIME`, `WEAPON_TIME`
+`DOUBLE_JUMP`, `LIFE_ICON`, `HUD_COL`, `HURT_VOICE`, `WALK_SPEED`, `MAX_HITS`, `IFRAMES`, `HURT_SFX`, `SPIKE_BOUNCE`, `KNOCK_HOP`, `KNOCK_TIME`, `KNOCK_POSE2`, `KNOCK_MIN`, `STAR_TIME`, `SHOES_TIME`, `WEAPON_TIME`
 
 The script checks the original bytes at every hook before patching, so a ROM that's the wrong version fails loudly instead of being corrupted.
 
@@ -55,11 +56,13 @@ New code lives in free space at `$7D600` (the ROM is `$FF`-padded from `$7D5B2`)
 | `$FF1D2E` | `90(a0)` | hits taken this life |
 | `$FF1D30` | `92(a0)` | knockback timer |
 | `$FF1D32` | `94(a0)` | knockback direction |
+| `$FF1B83` | — | air jump used (was the timer's seconds byte) |
 
 **Hooks into the original code:**
 
 | Address | What |
 |---|---|
+| `$9882` | double jump: lets one fresh jump press through while airborne (the game normally masks it at `$989A`) |
 | `$9BEA` | horizontal speed from the d-pad (knockback overrides input) |
 | `$9D5C` | enemy body contact → `HURT` (knocked away from the enemy) |
 | `$A888` / `$A9DE` / `$ABE6` | floor / ceiling / wall spike tiles → `HURT` |

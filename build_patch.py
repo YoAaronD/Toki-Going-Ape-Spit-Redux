@@ -8,6 +8,7 @@ Changes:
   4. Power-ups (star, shoes, weapon spit) last twice as long
   5. Walk animation sped up to match the new walk speed
   7. Level timer disabled (no time-over death)
+  9. Double jump (DOUBLE_JUMP)
   8. HUD life bar: three hearts where the timer was, greyed out as you take hits
   6. Knockback on a non-fatal hit: hop away from the hit, tumbling through
      death-animation poses $29 -> $2C (tileset 3), control returns on landing
@@ -35,6 +36,8 @@ KNOCK_HOP   = 0xFFFC0000   # y velocity of the knockback hop (-4.0, same as an e
 KNOCK_TIME  = 40           # max knockback frames (ends early on landing)
 KNOCK_POSE2 = 10           # frames of pose $29 before switching to $2C
 KNOCK_MIN   = 8            # knockback lasts at least this many frames
+DOUBLE_JUMP = True         # one extra jump in mid-air (resets on landing)
+DJ_FLAG     = 0xFF1B83     # old timer 'seconds' byte, unused now that the timer is gone
 LIFE_ICON   = 'heart'      # 'heart' (custom art in heart_art.py) or 'banana' (fruit frame $231)
 HUD_COL     = 12           # HUD column of the first banana (where TIME used to be)
 BANANA_VRAM = 0xA000       # unused top rows of the window plane -> tile $500
@@ -353,6 +356,32 @@ a.w(0x4E75)
 a.L('BANANAS')
 a.b += BANANA_TILES
 
+# ---- double jump (hooked at $9882: move.w 54(a0),d0 / btst #2,d0)
+# The game clears the jump-press bit whenever Toki isn't on the ground ($989A).
+# Let one fresh press through per airtime.
+a.L('DJ')
+a.w(0x3028, 0x0036)                         # move.w 54(a0),d0
+a.w(0x0800, 0x0002)                         # btst #2,d0        on ground?
+a.bcc_s(BNE, 'DJ_GROUND')
+a.w(0x082C, 0x0004, 0x0001)                 # btst #4,1(a4)     jump just pressed?
+a.bcc_s(BEQ, 'DJ_BLOCK')
+a.w(0x4A39); a.l(DJ_FLAG)                   # tst.b flag        already used?
+a.bcc_s(BNE, 'DJ_BLOCK')
+a.w(0x4A68, 0x005C)                         # tst.w 92(a0)      in knockback?
+a.bcc_s(BNE, 'DJ_BLOCK')
+a.w(0x0828, 0x0000, 0x0036)                 # btst #0,54(a0)    dying?
+a.bcc_s(BNE, 'DJ_BLOCK')
+a.w(0x13FC, 0x0001); a.l(DJ_FLAG)           # move.b #1,flag
+a.w(0x588F)                                 # addq.l #4,sp
+a.jmp(0x989E)                               # skip the mask -> jump code runs
+a.L('DJ_BLOCK')
+a.w(0x44FC, 0x0004)                         # move #4,ccr  (Z=1 -> caller masks the press)
+a.w(0x4E75)
+a.L('DJ_GROUND')
+a.w(0x4239); a.l(DJ_FLAG)                   # clr.b flag
+a.w(0x0800, 0x0002)                         # btst #2,d0   (restore Z=0)
+a.w(0x4E75)
+
 code = a.done()
 L = a.labels
 
@@ -377,6 +406,8 @@ patches = [
     (0x11C66, '2C59', bytes.fromhex('6024'), 'bra.s $11C8C (skip old timer draw)'),
     (0x562C, '54494D45', b'    ', 'HUD label TIME -> blank'),
     (0x5654, '783A7878', b'    ', 'HUD x:xx -> blank'),
+    *([(0x9882, '302800360800', jsr_b(L['DJ']), 'double jump hook'),
+       (0x9888, '0002', bytes.fromhex('4E71'), 'nop (rest of btst)')] if DOUBLE_JUMP else []),
     (0x11DEC, '4A39', bytes.fromhex('4E75'), 'timer countdown disabled (rts)'),
     (0xA2B2, '0400', struct.pack('>H', SHOES_TIME), 'shoes duration'),
     (0xA2C4, '0400', struct.pack('>H', STAR_TIME), 'star duration'),
