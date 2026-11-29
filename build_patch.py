@@ -40,7 +40,7 @@ DOUBLE_JUMP = True         # one extra jump in mid-air (resets on landing)
 DJ_FLAG     = 0xFF1B83     # old timer 'seconds' byte, unused now that the timer is gone
 LIFE_ICON   = 'heart'      # 'heart' (custom art in heart_art.py) or 'banana' (fruit frame $231)
 HUD_COL     = 12           # HUD column of the first banana (where TIME used to be)
-BANANA_VRAM = 0xA000       # unused top rows of the window plane -> tile $500
+BANANA_VRAM = 0xBB00       # tiles $5D8-$5DF: free gap between item tiles ($5C0-$5D7) and the sprite table ($BC00)
 import os
 SFX_TEST    = os.environ.get('SFX_TEST') == '1'   # sound-finder build: each hit plays the next sound id
 if SFX_TEST:
@@ -109,6 +109,7 @@ BANANA_TILES = b''
 if _src:
     if LIFE_ICON == 'banana':
         _t = _decomp(_src, 0x57C94 + 4)[4*32:8*32]
+        _t = bytes(((b >> 4 or 12) << 4) | ((b & 15) or 12) for b in _t)   # opaque background
         BANANA_TILES = _t + _grey(_t)
     else:
         import os

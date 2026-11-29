@@ -1,6 +1,7 @@
 # 16x16 heart for the HUD life bar.
 # Palette-3 indices (level 1): 9 = dark outline, 3 = red-orange, 4 = light grey shine.
-# '.' = transparent
+# '.' = background: filled with BG (palette-3 slot 12, near-black) so the HUD stays
+#       opaque -- colour 0 would be see-through and show the stage behind the HUD
 HEART = [
     "................",
     "..9999....9999..",
@@ -21,13 +22,14 @@ HEART = [
 ]
 # spent heart: red -> light grey, shine -> light grey, outline kept
 GREY = {'3': '4', '4': '4'}
+BG = 12
 
 
 def grid(rows, grey=False):
     g = []
     for r in rows:
         assert len(r) == 16, (r, len(r))
-        g.append([0 if ch == '.' else int((GREY.get(ch, ch) if grey else ch), 16) for ch in r])
+        g.append([BG if ch == '.' else int((GREY.get(ch, ch) if grey else ch), 16) for ch in r])
     assert len(g) == 16
     return g
 
