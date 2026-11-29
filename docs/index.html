@@ -91,7 +91,7 @@ a{color:var(--yellow)}
     </ul>
   </section>
 
-  <p class="small">Patch build b47806f · <a href="https://github.com/YoAaronD/Toki-Going-Ape-Spit-Redux">source on GitHub</a></p>
+  <p class="small">Patch build 596f946 · <a href="https://github.com/YoAaronD/Toki-Going-Ape-Spit-Redux">source on GitHub</a></p>
 </main>
 <script>
 {
@@ -161,7 +161,11 @@ async function unzipFirstRom(buf){
   throw new Error('no ROM file found inside the zip');
 }
 
-let url = null;
+let url = null, outBlob = null, outName = '';
+// Inside the claude.ai viewer, downloads go through its 'downloads' capability; elsewhere
+// (GitHub Pages) the plain <a download> link works as usual.
+let dl = null;
+if (window.claude && typeof window.claude.use === 'function') window.claude.use('downloads').then(x => { dl = x; }, () => {});
 function show(html){ $('status').innerHTML = html; }
 
 async function handle(file){
@@ -182,8 +186,9 @@ async function handle(file){
     const got = crc32(out);
     if (got !== v.out) throw new Error(`patched ROM has CRC32 ${got}, expected ${v.out}; nothing was saved`);
     setHearts(3);
-    const outName = name.replace(/\.(md|bin|gen|smd)$/i, '') + ' [Redux].' + (/\.bin$/i.test(name) ? 'bin' : 'md');
-    url = URL.createObjectURL(new Blob([out], { type: 'application/octet-stream' }));
+    outName = name.replace(/\.(md|bin|gen|smd)$/i, '') + ' [Redux].' + (/\.bin$/i.test(name) ? 'bin' : 'md');
+    outBlob = new Blob([out], { type: 'application/octet-stream' });
+    url = URL.createObjectURL(outBlob);
     const a = $('save'); a.href = url; a.download = outName; a.hidden = false;
     show(`<span class="ok">Patched and verified.</span><dl>
       <dt>Release</dt><dd>${esc(v.name)}</dd>
@@ -193,6 +198,13 @@ async function handle(file){
     show(`<span class="err">Couldn't patch: ${esc(err.message)}</span>`);
   }
 }
+
+$('save').addEventListener('click', async e => {
+  if (!dl || !outBlob) return;            // normal browser download via the link
+  e.preventDefault();
+  try { await dl.save({ filename: outName.replace(/\.bin$/i, '.md'), data: outBlob }); }
+  catch (err) { if (err && err.code !== 'declined') show(`<span class="err">Couldn't save here (${esc(err.code || 'error')}). Use the GitHub page to download.</span>`); }
+});
 
 const drop = $('drop');
 $('file').addEventListener('change', e => e.target.files[0] && handle(e.target.files[0]));
