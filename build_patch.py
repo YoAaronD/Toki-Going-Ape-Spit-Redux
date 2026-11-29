@@ -24,7 +24,9 @@ import struct, sys
 WALK_SPEED  = 0x00018000   # 16.16 px/frame. Original = $00010000 (1.0). 1.5x = $18000
 MAX_HITS    = 3            # die on the 3rd hit (original game = 1)
 IFRAMES     = 300          # 5 s at 60 Hz
-HURT_SFX    = 5            # sound effect id played on a non-fatal hit
+HURT_SFX    = 3            # sound played on a non-fatal hit
+HURT_VOICE  = True         # True: HURT_SFX is a VOICE (options-menu voice test, via $40D4); 3 = enemy ape "oof"
+                           # False: HURT_SFX is a regular sound effect (via $40BC)
 SPIKE_BOUNCE = 0xFFFA0000  # y velocity when bounced off floor spikes (-6.0 = normal jump)
 STAR_TIME   = 0x0800       # original $0400
 SHOES_TIME  = 0x0800       # original $0400
@@ -36,6 +38,11 @@ KNOCK_MIN   = 8            # knockback lasts at least this many frames
 LIFE_ICON   = 'heart'      # 'heart' (custom art in heart_art.py) or 'banana' (fruit frame $231)
 HUD_COL     = 12           # HUD column of the first banana (where TIME used to be)
 BANANA_VRAM = 0xA000       # unused top rows of the window plane -> tile $500
+import os
+SFX_TEST    = os.environ.get('SFX_TEST') == '1'   # sound-finder build: each hit plays the next sound id
+if SFX_TEST:
+    SFX_BASE = int(os.environ.get('SFX_BASE', '0'))
+    MAX_HITS = 18 if SFX_BASE else 45; IFRAMES = 45
 FREE        = 0x07D600     # free space (ROM is $FF-padded from $7D5B2)
 # ------------------------------------------
 
@@ -136,8 +143,12 @@ a.w(0x0268, 0xC402, 0x0036)                 # andi.w #$C402,54(a0)
 a.w(0x0068, 0x0001, 0x0036)                 # ori.w #1,54(a0)   airborne
 a.L('NOKNOCK')
 a.w(0x48E7, 0x7F7E)                         # movem.l d1-d7/a1-a6,-(sp)
-a.w(0x7000 | (HURT_SFX & 0xFF))             # moveq #sfx,d0
-a.jsr(0x40BC)                               # play sound effect
+if SFX_TEST:
+    a.w(0x3028, 0x005A)                     # move.w 90(a0),d0   sound id = hit count (+ base)
+    if SFX_BASE: a.w(0x0640, SFX_BASE)      # addi.w #base,d0
+else:
+    a.w(0x7000 | (HURT_SFX & 0xFF))         # moveq #sfx,d0
+a.jsr(0x40D4 if (HURT_VOICE and not SFX_TEST) else 0x40BC)   # play voice / sound effect
 a.w(0x4CDF, 0x7EFE)                         # movem.l (sp)+,d1-d7/a1-a6
 a.L('RET'); a.w(0x4E75)                     # rts
 a.L('KILL')
@@ -294,7 +305,22 @@ a.w(0x4E75)
 # 3 bananas (frame $231 tiles) in HUD rows 25-26; spent ones drawn grey.
 def vcmd(addr): return 0x40000000 | ((addr & 0x3FFF) << 16) | (addr >> 14)
 BT = BANANA_VRAM // 32
-a.L('LIFEBAR')
+if SFX_TEST:
+    a.L('LIFEBAR')
+    a.w(0x48E7, 0xFFFE)                     # movem.l d0-d7/a0-a6,-(sp)
+    a.lea_lab('SFXDESC', 1)                 # lea SFXDESC,a1  -> becomes 'lea ...,a1'? fixed below
+    a.w(0x2C59)                             # movea.l (a1)+,a6
+    a.w(0x3611)                             # move.w (a1),d3
+    a.w(0x7C00)                             # moveq #0,d6
+    a.w(0x3C39); a.l(0xFF1D2E)              # move.w ($FF1D2E).l,d6
+    if SFX_BASE: a.w(0x0646, SFX_BASE)      # addi.w #base,d6
+    a.jsr(0x43E4)                           # binary -> BCD
+    a.jsr(0x31AC)                           # draw 2 digits
+    a.w(0x4CDF, 0x7FFF)                     # movem.l (sp)+,d0-d7/a0-a6
+    a.w(0x4E75)
+    a.L('SFXDESC'); a.l(0xA000 + 26*128 + 13*2); a.w(0x8000)
+    a.L('LIFEBAR_REAL')
+a.L('LIFEBAR' if not SFX_TEST else 'LIFEBAR_UNUSED')
 a.w(0x40E7)                                 # move sr,-(sp)
 a.w(0x48E7, 0xF0E0)                         # movem.l d0-d3/a0-a2,-(sp)
 a.w(0x46FC, 0x2700)                         # move #$2700,sr
