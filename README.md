@@ -1,0 +1,78 @@
+# Toki: Going Ape Spit Redux
+
+A gameplay patch for **Toki: Going Ape Spit** on the Sega Mega Drive / Genesis, built against the Japanese release *JuJu Densetsu (Japan) (En)*.
+
+> ⚠️ **Not yet tested on hardware or in an emulator.** It was built by disassembling and patching the 68000 code directly. Please report anything odd.
+
+## Changes
+
+| | Original | Redux |
+|---|---|---|
+| Walk speed | 1.0 px/frame | 1.5 px/frame (shoes and underwater still add ×1.5 on top) |
+| Walk animation | fixed rate | sped up to match the walk speed (no foot sliding) |
+| Health | one hit kills | dies on the **3rd** hit in a life |
+| After a hit | — | **5 s** of invincibility, with Toki blinking |
+| Knockback | — | hops away from the hit, tumbling through two poses from the death animation, and control comes back on landing (no knockback underwater) |
+| Floor spikes | instant death | hurt + bounce, so you can steer off them |
+| Star / shoes | 1024 frames | 2048 frames |
+| Spit weapons | 40 ticks | 80 ticks |
+
+Running out of time is still instant death. Debug invincibility behaves as before.
+
+## Applying
+
+1. Start with **JuJu Densetsu (Japan) (En)**:
+   - CRC32 `D09B1EF1`
+   - SHA-1 `1a94cde6392d385271797a6b21ad0eaad920a8da`
+2. Apply `patch/Toki - Going Ape Spit Redux (JuJu Densetsu JP-En).ips` with any IPS patcher (Floating IPS, Lunar IPS, RomPatcher.js).
+3. Expected result: CRC32 `9C3928C6`. The header checksum is already fixed.
+
+No ROMs are included in this repo.
+
+## Building
+
+```
+python3 build_patch.py "JuJu Densetsu (Japan) (En).md" out.md out.ips
+```
+
+All the settings are at the top of `build_patch.py`:
+
+`WALK_SPEED`, `MAX_HITS`, `IFRAMES`, `HURT_SFX`, `SPIKE_BOUNCE`, `KNOCK_HOP`, `KNOCK_TIME`, `KNOCK_POSE2`, `KNOCK_MIN`, `STAR_TIME`, `SHOES_TIME`, `WEAPON_TIME`
+
+The script checks the original bytes at every hook before patching, so a ROM that's the wrong version fails loudly instead of being corrupted.
+
+## How it works
+
+New code lives in free space at `$7D600` (the ROM is `$FF`-padded from `$7D5B2`).
+
+**RAM:** unused fields of the player object (`$FF1CD4`):
+
+| Address | Offset | Use |
+|---|---|---|
+| `$FF1D2C` | `88(a0)` | i-frame timer |
+| `$FF1D2E` | `90(a0)` | hits taken this life |
+| `$FF1D30` | `92(a0)` | knockback timer |
+| `$FF1D32` | `94(a0)` | knockback direction |
+
+**Hooks into the original code:**
+
+| Address | What |
+|---|---|
+| `$9BEA` | horizontal speed from the d-pad (knockback overrides input) |
+| `$9D5C` | enemy body contact → `HURT` (knocked away from the enemy) |
+| `$A888` / `$A9DE` / `$ABE6` | floor / ceiling / wall spike tiles → `HURT` |
+| `$1B4C6` | object/projectile hit → `HURT` |
+| `$11F7E` | time over → kill (also resets hits) |
+| `$A1B8` | per-frame tick: i-frame blink, knockback timer |
+| `$9EA6` | animation select: keeps tileset 3 loaded during knockback |
+| `$9F3E` | walk animation rate |
+| `$A312` | player sprite draw: swaps in the tumble pose (`$29` → `$2C`, mirrored `$6C` / `$6F`) **only while drawing**, so terrain collision keeps using the normal frame's box |
+| `$A2B2` / `$A2C4` / `$11380` | power-up durations |
+
+The original kill routine is `$ABF0`.
+
+## Tools
+
+- `tools/dis68k.py`: small 68000 disassembler (`python3 tools/dis68k.py rom start end`)
+- `tools/render_frames.py`: renders player sprite frames straight from the ROM (includes the game's LZ-style decompressor from `$3548`)
+- `tools/gg.py`: Genesis Game Genie decoder

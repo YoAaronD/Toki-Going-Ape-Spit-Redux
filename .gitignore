@@ -1,0 +1,9 @@
+# Never commit ROMs
+*.md
+!README.md
+!NOTES.md
+*.bin
+*.gen
+*.smd
+*.zip
+__pycache__/
