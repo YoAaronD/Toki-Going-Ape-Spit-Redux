@@ -17,7 +17,7 @@ A gameplay patch for **Toki: Going Ape Spit** on the Sega Mega Drive / Genesis. 
 | Star / shoes | 1024 frames | 2048 frames |
 | Spit weapons | 40 ticks | 80 ticks |
 | Level timer | counts down, time over = death | kept (`TIMER`); time over refills your hearts along with the lost life |
-| Bounce-shot crash | firing the bounce shot while standing on a slope can freeze the game on an `ADDRESS ERROR` screen | fixed: on a slope the shot launches as it would on flat ground |
+| Bounce-shot crash | firing the bounce shot while standing on a slope can freeze the game on an `ADDRESS ERROR` screen | fixed: on a slope the shot launches as it would on flat ground (`FIX_BOUNCE_SLOPE=False` puts the original crash back) |
 | HUD | — | **heart life bar** after the clock (spent hearts go grey); weapon icon moved right to make room |
 
 Debug invincibility behaves as before.

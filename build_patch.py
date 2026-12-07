@@ -55,6 +55,7 @@ DJ_FLAG     = 0xFF1B83     # 'air jump used' byte: only free when TIMER is off (
 MONKEY_BIZ  = opt('MONKEY_BIZ', True)   # title-menu practice mode: pause-menu stage/weapon select, no scores
 MB_FLAG     = 0xFF0002     # byte: bit 0 level select, bit 1 weapon select (the game's own cheat bits), bit 7 Monkey Biz
 LIFE_ICON   = opt('LIFE_ICON', 'heart')      # 'heart' (custom art in heart_art.py) or 'banana' (fruit frame $231)
+FIX_BOUNCE_SLOPE = opt('FIX_BOUNCE_SLOPE', True)  # False: keep the original bounce-shot-on-a-slope ADDRESS ERROR crash
 TIMER       = opt('TIMER', True)         # keep the level timer (time over = death, which also refills hearts)
 HUD_COL     = 17 if TIMER else 12   # HUD column of the first heart: after the clock, or where TIME was
 ICON_COL    = 24 if TIMER else 21   # weapon icon column (original 21) - moved right to make room
@@ -566,7 +567,7 @@ patches = [
        (0x9762, '203900FF000A', jsr_b(L['TOPSCORE']), 'Monkey Biz: no top score'),
        (0x8E14, '223900FF1B7E', jsr_b(L['RANKCHK']), 'Monkey Biz: no ranking entry')] if MONKEY_BIZ else []),
     (0x93FA, '4EB900012276', jsr_b(L['RESPAWN']), 'death -> respawn: refill hearts'),
-    (0xEBFE, 'EA4A343B203E', jsr_b(L['BOUNCEANG']), 'fix: bounce shot on a slope (address error)'),
+    *([(0xEBFE, 'EA4A343B203E', jsr_b(L['BOUNCEANG']), 'fix: bounce shot on a slope (address error)')] if FIX_BOUNCE_SLOPE else []),
     *([] if TIMER else [(0x11DEC, '4A39', bytes.fromhex('4E75'), 'timer countdown disabled (rts)')]),
     (0xA2B2, '0400', struct.pack('>H', SHOES_TIME), 'shoes duration'),
     (0xA2C4, '0400', struct.pack('>H', STAR_TIME), 'star duration'),
