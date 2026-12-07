@@ -13,8 +13,8 @@ A gameplay patch for **Toki: Going Ape Spit** on the Sega Mega Drive / Genesis. 
 | After a hit | — | **5 s** of invincibility, with Toki blinking, plus the enemy apes' "oof" (voice 3) |
 | Knockback | — | hops away from the hit, tumbling through two poses from the death animation, and control comes back on landing (no knockback underwater) |
 | Double jump | — | optional: one extra jump in mid-air, recharged on landing (`DOUBLE_JUMP`, off by default) |
-| Battery save | — | the game saves to cartridge save RAM whenever you reach a new section. **CONTINUE** (second title-menu item) starts from the furthest section you've reached, with that section's score and lives (never fewer than a new game's). Monkey Biz only warps to sections you've entered in real play (1-1 is always open; the original level-select cheat stays unrestricted). 1-player games only; Monkey Biz runs and the demo never save. Works anywhere that supports Mega Drive save RAM: EverDrive, MiSTer, emulators, repro carts with SRAM. Without save RAM the game plays as before and Monkey Biz is fully open (`SAVES`) |
-| Monkey Biz | — | practice mode on the title menu (just above OPTIONS): pause and hold **B** (up/down = stage, left/right = sub-stage) or **C** (up/down = weapon), then Start to warp. These are the game's own hidden select menus, switched on. Practice runs don't set the top score or enter the ranking |
+| Battery save | — | the game saves to cartridge save RAM whenever you reach a new section. **CONTINUE** (second title-menu item) starts from the furthest section you've reached, with that section's score and lives (never fewer than a new game's). Monkey Biz only warps to sections you've entered in real play (1-1 and the boss arenas are always open; the original level-select cheat stays unrestricted). Boss arenas don't move the save. 1-player games only; Monkey Biz runs and the demo never save. Works anywhere that supports Mega Drive save RAM: EverDrive, MiSTer, emulators, repro carts with SRAM. Without save RAM the game plays as before and Monkey Biz is fully open (`SAVES`) |
+| Monkey Biz | — | practice mode on the title menu (just above OPTIONS): pause and hold **B** (up/down = stage, left/right = sub-stage; sub-stage 4 is the stage's boss arena, a hidden start point the original select can't reach) or **C** (up/down = weapon), then Start to warp. These are the game's own hidden select menus, switched on. Practice runs don't set the top score or enter the ranking |
 | Spikes and pits | instant death | still instant death (optional `SPIKES_HURT`: visible spikes cost a heart and bounce you, and a deadly floor below the top of the HUD still counts as a pit) |
 | Star / shoes | 1024 frames | 2048 frames |
 | Spit weapons | 40 ticks | 80 ticks |
@@ -32,8 +32,8 @@ Or pick the patch for your ROM and apply it yourself with any IPS patcher (Float
 
 | Your ROM | CRC32 | Patch | Patched CRC32 |
 |---|---|---|---|
-| Toki - Going Ape Spit (USA, Europe) | `7362C3F4` | `patch/Toki Redux - Toki - Going Ape Spit (USA, Europe).ips` | `FBCC217A` |
-| JuJu Densetsu (Japan) (En) | `D09B1EF1` | `patch/Toki Redux - JuJu Densetsu (Japan) (En).ips` | `B63EE7AB` |
+| Toki - Going Ape Spit (USA, Europe) | `7362C3F4` | `patch/Toki Redux - Toki - Going Ape Spit (USA, Europe).ips` | `69F6D69D` |
+| JuJu Densetsu (Japan) (En) | `D09B1EF1` | `patch/Toki Redux - JuJu Densetsu (Japan) (En).ips` | `8DD665DC` |
 
 Each release also has a `(no save)` patch, the same thing without the battery save. The online patcher has checkboxes for the battery save and running.
 
@@ -104,7 +104,8 @@ New code lives in free space at `$7D600` (the ROM is `$FF`-padded from `$7D5B2`)
 | `$77FE`, `$78A8`, `$7794`, `$7CC2` | title menu built from a list (1 PLAYER START, CONTINUE, 2 PLAYER START, MONKEY BIZ, OPTIONS); text moved to free space, the idle demo index follows the last item |
 | `$91B0` | 1P/2P game loop, every frame: on reaching a new section (state `$28`, player 1, not Monkey Biz), mark it visited and, if it's the furthest yet, store the checkpoint record (`$12066`) and write the save |
 | `$9236` | game start: after CONTINUE, copy the saved record in before the game loads it (`$11FAC`) |
-| `$96B8` | Monkey Biz stage select: if the chosen section isn't visited, move on to the next visited one in the direction pressed |
+| `$968C` | Monkey Biz stage select: sub-stage limit 4 instead of 3 (each stage's start-point table at `$1E85E` has a 4th entry, the boss arena, flagged `$0100` in `$FF1BC2`) |
+| `$96B8` | Monkey Biz stage select: if the chosen section isn't visited, move on to the next visited one in the direction pressed (boss arenas always open) |
 | `$9762`, `$8E14` | Monkey Biz runs skip the top score and the ranking |
 | `$11CD4` | HUD: after the FOOD digits, draws the heart life bar at column 17 (tiles `$5D8–$5DF` at VRAM `$BB00`, the gap between the item tiles and the sprite table; the background is sprite-palette slot 5, pure black, so the HUD stays black) |
 | `$57E8` | HUD weapon icon moved from column 21 to 24 |

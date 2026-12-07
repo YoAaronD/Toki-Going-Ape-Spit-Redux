@@ -603,6 +603,13 @@ for _i, _k in enumerate(MENU_ITEMS):
     a.jmp(_tgt)
     a.L('MN_%d' % (_i + 1))
 a.jmp(0x78C8)
+a.L('SUBMAX')                               # pause select sub-stage limit ($968C): Monkey Biz reaches the boss arena
+a.w(0x7202)                                 # moveq #2,d1   (original: sub-stages 1-3)
+a.w(0x0839, 0x0007); a.l(MB_FLAG)           # btst #7,MB_FLAG
+a.bcc_s(BEQ, 'SM_X')
+a.w(0x7203)                                 # moveq #3,d1   sub-stage 4 = boss
+a.L('SM_X')
+a.w(0x4E75)
 a.L('TOPSCORE')                             # replaces move.l ($FF000A).l,d0 at $9762
 a.w(0x0839, 0x0007); a.l(MB_FLAG)           # btst #7,(MB_FLAG).l
 a.bcc_s(BNE, 'TS_SKIP')
@@ -703,6 +710,8 @@ if SAVES:
     a.bcc_w(BNE, 'SC_OUT')
     a.w(0x0839, 0x0007); a.l(MB_FLAG)       # btst #7,MB_FLAG   not in Monkey Biz
     a.bcc_w(BNE, 'SC_OUT')
+    a.w(0x0C39, 0x0003); a.l(0xFF1B8B)      # cmpi.b #3,sub   boss arena: not a save point
+    a.bcc_w(BCC, 'SC_OUT')
     a.w(0x7000, 0x1039); a.l(0xFF1B8A)      # moveq #0,d0 / move.b stage,d0
     a.w(0xC0FC, 0x0003)                     # mulu #3,d0
     a.w(0x7200, 0x1239); a.l(0xFF1B8B)      # moveq #0,d1 / move.b sub,d1
@@ -758,36 +767,43 @@ if SAVES:
     a.L('GATE')                             # Monkey Biz stage select ($96B8): only sections you've entered
     a.w(0x0839, 0x0007); a.l(MB_FLAG)
     a.bcc_w(BEQ, 'GT_FIN')                  # the game's own level-select cheat stays unrestricted
-    a.w(0x48E7, 0xF0C0)
+    a.w(0x48E7, 0xFCC0)                     # movem.l d0-d5/a0-a1,-(sp)
     a.bcc_w(BSR, 'SV_ENSURE')
     a.w(0x0C39, 0x0001); a.l(SV_STATE)
-    a.bcc_s(BNE, 'GT_X')                    # no save RAM: everything open
-    a.w(0x7000, 0x1039); a.l(0xFF1B8A); a.w(0xC0FC, 0x0003)
-    a.w(0x7200, 0x1239); a.l(0xFF1B8B); a.w(0xD041)
+    a.bcc_w(BNE, 'GT_X')                    # no save RAM: everything open
+    a.w(0x7000, 0x1039); a.l(0xFF1B8A); a.w(0xE548)          # d0 = stage*4
+    a.w(0x7200, 0x1239); a.l(0xFF1B8B); a.w(0xD041)          #    + sub   (slot 0-35; sub 3 = boss)
     a.w(0x3439); a.l(0xFFF4E6); a.w(0xD479); a.l(0xFFF4E8)   # d2 = direction pressed
     a.w(0x2239); a.l(SV_BUF + 6); a.w(0x08C1, 0x0000)        # d1 = visited | 1-1
-    a.w(0x761A)                             # moveq #26,d3
+    a.w(0x7623)                             # moveq #35,d3
     a.L('GT_LP')
-    a.w(0x0101)                             # btst d0,d1
+    a.w(0x3800, 0x0244, 0x0003)             # move.w d0,d4 / andi.w #3,d4   sub
+    a.w(0x0C44, 0x0003)                     # cmpi.w #3,d4
+    a.bcc_s(BEQ, 'GT_FOUND')                # boss arenas are always open
+    a.w(0x3800, 0xE444, 0xC8FC, 0x0003)     # move.w d0,d4 / asr.w #2,d4 / mulu #3,d4   stage*3
+    a.w(0x3A00, 0x0245, 0x0003, 0xD845)     # move.w d0,d5 / andi.w #3,d5 / add.w d5,d4  (d5 saved below)
+    a.w(0x0901)                             # btst d4,d1
     a.bcc_s(BNE, 'GT_FOUND')
     a.w(0x4A42)                             # tst.w d2
     a.bcc_s(BMI, 'GT_DEC')
-    a.w(0x5240, 0x0C40, 27)                 # addq.w #1,d0 / cmpi.w #27,d0
+    a.w(0x5240, 0x0C40, 36)                 # addq.w #1,d0 / cmpi.w #36,d0
     a.bcc_s(BNE, 'GT_NX')
     a.w(0x7000)
     a.bcc_s(BRA, 'GT_NX')
     a.L('GT_DEC')
     a.w(0x5340)                             # subq.w #1,d0
     a.bcc_s(BPL, 'GT_NX')
-    a.w(0x701A)                             # moveq #26,d0
+    a.w(0x7023)                             # moveq #35,d0
     a.L('GT_NX')
     a.dbf(3, 'GT_LP')
     a.w(0x7000)
     a.L('GT_FOUND')
-    a.w(0x80FC, 0x0003)                     # divu #3,d0
-    a.w(0x13C0); a.l(0xFF1B8A); a.w(0x4840); a.w(0x13C0); a.l(0xFF1B8B)
+    a.w(0x3200, 0xE440)                     # move.w d0,d1 / asr.w #2,d0
+    a.w(0x13C0); a.l(0xFF1B8A)              # stage
+    a.w(0x0241, 0x0003)                     # andi.w #3,d1
+    a.w(0x13C1); a.l(0xFF1B8B)              # sub
     a.L('GT_X')
-    a.w(0x4CDF, 0x030F)
+    a.w(0x4CDF, 0x033F)                     # movem.l (sp)+,d0-d5/a0-a1
     a.L('GT_FIN')
     a.w(0x0079, 0x2200); a.l(0xFF00E6)      # ori.w #$2200,($FF00E6).l   (replaced instruction)
     a.w(0x4E75)
@@ -827,6 +843,7 @@ patches = [
        (0x7CC2, '7002', struct.pack('>H', 0x7000 | (len(MENU_ITEMS) - 1)), 'title cursor wraps to the last item'),
        (0x7CC6, '0003', struct.pack('>H', len(MENU_ITEMS)), 'title cursor: item count'),
        (0x78A8, '303900FF0238', jmp_b(L['MENU']), 'title menu dispatch')] if (MONKEY_BIZ or SAVES) else []),
+    *([(0x968C, '323900FF1BB87202', jsr_b(L['SUBMAX']) + b'\x4E\x71', 'Monkey Biz: pause select reaches sub-stage 4 (boss)')] if MONKEY_BIZ else []),
     *([(0x9762, '203900FF000A', jsr_b(L['TOPSCORE']), 'Monkey Biz: no top score'),
        (0x8E14, '223900FF1B7E', jsr_b(L['RANKCHK']), 'Monkey Biz: no ranking entry')] if MONKEY_BIZ else []),
     (0x93FA, '4EB900012276', jsr_b(L['RESPAWN']), 'death -> respawn: refill hearts'),
