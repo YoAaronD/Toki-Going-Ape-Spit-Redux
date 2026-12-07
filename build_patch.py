@@ -479,14 +479,18 @@ a.jmp(0x12276)                              # lives - 1, as before
 def text_row(t): return t.ljust(16)[:16].encode('ascii')
 a.L('MENUTEXT')
 a.l(0x0000C79A); a.w(0x8000, 0x000F, 0x0006)  # VRAM, attr, width-1, rows-1 (was 4 = 5 rows)
-a.b += b''.join(text_row(t) for t in ('  1 PLAYER START', '', '  2 PLAYER START', '', '  OPTIONS', '', '  MONKEY BIZ'))
+a.b += b''.join(text_row(t) for t in ('  1 PLAYER START', '', '  2 PLAYER START', '', '  MONKEY BIZ', '', '  OPTIONS'))
 a.L('MENU')                                 # replaces the title menu dispatch at $78A8
 a.w(0x3039); a.l(0xFF0238)                  # move.w ($FF0238).l,d0
-a.w(0x0C40, 0x0003)                         # cmpi.w #3,d0
+a.w(0x0C40, 0x0002)                         # cmpi.w #2,d0   MONKEY BIZ is the 3rd item
 a.bcc_s(BEQ, 'MN_BIZ')
 a.w(0x0C40, 0x0004)                         # cmpi.w #4,d0   idle demo (was index 3)
-a.bcc_s(BNE, 'MN_NORMAL')
+a.bcc_s(BNE, 'MN_NOTDEMO')
 a.jmp(0x7914)
+a.L('MN_NOTDEMO')
+a.w(0x0C40, 0x0003)                         # cmpi.w #3,d0   OPTIONS moved down to the 4th item
+a.bcc_s(BNE, 'MN_NORMAL')
+a.w(0x7002)                                 # moveq #2,d0    -> original options entry
 a.L('MN_NORMAL')
 a.w(0x0839, 0x0007); a.l(MB_FLAG)           # btst #7,(MB_FLAG).l   coming from Monkey Biz?
 a.bcc_s(BEQ, 'MN_GO')

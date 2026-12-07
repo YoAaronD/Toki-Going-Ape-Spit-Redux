@@ -12,7 +12,7 @@ A gameplay patch for **Toki: Going Ape Spit** on the Sega Mega Drive / Genesis. 
 | After a hit | — | **5 s** of invincibility, with Toki blinking, plus the enemy apes' "oof" (voice 3) |
 | Knockback | — | hops away from the hit, tumbling through two poses from the death animation, and control comes back on landing (no knockback underwater) |
 | Double jump | — | optional: one extra jump in mid-air, recharged on landing (`DOUBLE_JUMP`, off by default) |
-| Monkey Biz | — | practice mode on the title menu: pause and hold **B** (up/down = stage, left/right = sub-stage) or **C** (up/down = weapon), then Start to warp. These are the game's own hidden select menus, switched on. Practice runs don't set the top score or enter the ranking |
+| Monkey Biz | — | practice mode, the third item on the title menu (between 2 PLAYER START and OPTIONS): pause and hold **B** (up/down = stage, left/right = sub-stage) or **C** (up/down = weapon), then Start to warp. These are the game's own hidden select menus, switched on. Practice runs don't set the top score or enter the ranking |
 | Spikes and pits | instant death | still instant death (optional `SPIKES_HURT`: visible spikes cost a heart and bounce you, and a deadly floor below the top of the HUD still counts as a pit) |
 | Star / shoes | 1024 frames | 2048 frames |
 | Spit weapons | 40 ticks | 80 ticks |
@@ -30,8 +30,8 @@ Or pick the patch for your ROM and apply it yourself with any IPS patcher (Float
 
 | Your ROM | CRC32 | Patch | Patched CRC32 |
 |---|---|---|---|
-| Toki - Going Ape Spit (USA, Europe) | `7362C3F4` | `patch/Toki Redux - Toki - Going Ape Spit (USA, Europe).ips` | `4AF26D39` |
-| JuJu Densetsu (Japan) (En) | `D09B1EF1` | `patch/Toki Redux - JuJu Densetsu (Japan) (En).ips` | `7A7D31FD` |
+| Toki - Going Ape Spit (USA, Europe) | `7362C3F4` | `patch/Toki Redux - Toki - Going Ape Spit (USA, Europe).ips` | `290D71AA` |
+| JuJu Densetsu (Japan) (En) | `D09B1EF1` | `patch/Toki Redux - JuJu Densetsu (Japan) (En).ips` | `FB42DF29` |
 
 IPS patches don't check which ROM they're applied to, so check your ROM's CRC32 first: the wrong patch on the wrong ROM will break the game.
 
@@ -94,7 +94,7 @@ New code lives in free space at `$7D600` (the ROM is `$FF`-padded from `$7D5B2`)
 | `$2820` | object-area clear (section changes) keeps the hit count |
 | `$93FA` | after a death: hearts refill at respawn (just before the lives decrement) |
 | `$EBFE` | bounce-shot spawn: Toki's angle is rounded to a $40 step before the angle-table lookup (original bug: on a slope the angle is e.g. $28, the word-table index goes odd and the 68000 takes an address error) |
-| `$77FE`, `$78A8`, `$7794`, `$7CC2` | title menu: MONKEY BIZ as item 3 (text moved to free space; the idle demo moves to index 4) |
+| `$77FE`, `$78A8`, `$7794`, `$7CC2` | title menu: MONKEY BIZ inserted as the third item, OPTIONS moved to the fourth (text moved to free space; the idle demo moves to index 4) |
 | `$9762`, `$8E14` | Monkey Biz runs skip the top score and the ranking |
 | `$11CD4` | HUD: after the FOOD digits, draws the heart life bar at column 17 (tiles `$5D8–$5DF` at VRAM `$BB00`, the gap between the item tiles and the sprite table; the background is sprite-palette slot 5, pure black, so the HUD stays black) |
 | `$57E8` | HUD weapon icon moved from column 21 to 24 |
