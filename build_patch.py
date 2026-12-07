@@ -515,6 +515,19 @@ a.w(0x588F)                                 # drop our return: return from the r
 a.w(0x33FC, 0xFFFF); a.l(0xFF00C2)          # move.w #-1,($FF00C2).l   'no rank'
 a.w(0x4E75)
 
+# ---- fix an original-game crash: bounce shot fired while standing on a slope
+# The bounce shot's launch angle comes from a word table indexed by (Toki's angle >> 5). The code
+# assumes the angle is a multiple of $40, but on a slope it isn't (e.g. $28, $128), the index goes odd
+# and the 68000 takes an ADDRESS ERROR. Round the angle down to its $40 step first (hooked at $EBFE).
+a.L('BOUNCEANG')
+a.w(0x0242, 0x01C0)                         # andi.w #$1C0,d2
+a.w(0xEA4A)                                 # lsr.w #5,d2   -> even offset 0..14
+a.w(0x2F0E)                                 # move.l a6,-(sp)
+a.w(0x4DF9); a.l(T(0xEC40))                 # lea (angle table).l,a6
+a.w(0x3436, 0x2000)                         # move.w 0(a6,d2.w),d2
+a.w(0x2C5F)                                 # movea.l (sp)+,a6
+a.w(0x4E75)
+
 code = a.done()
 L = a.labels
 
@@ -553,6 +566,7 @@ patches = [
        (0x9762, '203900FF000A', jsr_b(L['TOPSCORE']), 'Monkey Biz: no top score'),
        (0x8E14, '223900FF1B7E', jsr_b(L['RANKCHK']), 'Monkey Biz: no ranking entry')] if MONKEY_BIZ else []),
     (0x93FA, '4EB900012276', jsr_b(L['RESPAWN']), 'death -> respawn: refill hearts'),
+    (0xEBFE, 'EA4A343B203E', jsr_b(L['BOUNCEANG']), 'fix: bounce shot on a slope (address error)'),
     *([] if TIMER else [(0x11DEC, '4A39', bytes.fromhex('4E75'), 'timer countdown disabled (rts)')]),
     (0xA2B2, '0400', struct.pack('>H', SHOES_TIME), 'shoes duration'),
     (0xA2C4, '0400', struct.pack('>H', STAR_TIME), 'star duration'),

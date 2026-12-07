@@ -17,6 +17,7 @@ A gameplay patch for **Toki: Going Ape Spit** on the Sega Mega Drive / Genesis. 
 | Star / shoes | 1024 frames | 2048 frames |
 | Spit weapons | 40 ticks | 80 ticks |
 | Level timer | counts down, time over = death | kept (`TIMER`); time over refills your hearts along with the lost life |
+| Bounce-shot crash | firing the bounce shot while standing on a slope can freeze the game on an `ADDRESS ERROR` screen | fixed: on a slope the shot launches as it would on flat ground |
 | HUD | — | **heart life bar** after the clock (spent hearts go grey); weapon icon moved right to make room |
 
 Debug invincibility behaves as before.
@@ -29,8 +30,8 @@ Or pick the patch for your ROM and apply it yourself with any IPS patcher (Float
 
 | Your ROM | CRC32 | Patch | Patched CRC32 |
 |---|---|---|---|
-| Toki - Going Ape Spit (USA, Europe) | `7362C3F4` | `patch/Toki Redux - Toki - Going Ape Spit (USA, Europe).ips` | `0BC32611` |
-| JuJu Densetsu (Japan) (En) | `D09B1EF1` | `patch/Toki Redux - JuJu Densetsu (Japan) (En).ips` | `55373136` |
+| Toki - Going Ape Spit (USA, Europe) | `7362C3F4` | `patch/Toki Redux - Toki - Going Ape Spit (USA, Europe).ips` | `4AF26D39` |
+| JuJu Densetsu (Japan) (En) | `D09B1EF1` | `patch/Toki Redux - JuJu Densetsu (Japan) (En).ips` | `7A7D31FD` |
 
 IPS patches don't check which ROM they're applied to, so check your ROM's CRC32 first: the wrong patch on the wrong ROM will break the game.
 
@@ -92,6 +93,7 @@ New code lives in free space at `$7D600` (the ROM is `$FF`-padded from `$7D5B2`)
 | `$1B4C6` | object/projectile hit → `HURT` |
 | `$2820` | object-area clear (section changes) keeps the hit count |
 | `$93FA` | after a death: hearts refill at respawn (just before the lives decrement) |
+| `$EBFE` | bounce-shot spawn: Toki's angle is rounded to a $40 step before the angle-table lookup (original bug: on a slope the angle is e.g. $28, the word-table index goes odd and the 68000 takes an address error) |
 | `$77FE`, `$78A8`, `$7794`, `$7CC2` | title menu: MONKEY BIZ as item 3 (text moved to free space; the idle demo moves to index 4) |
 | `$9762`, `$8E14` | Monkey Biz runs skip the top score and the ranking |
 | `$11CD4` | HUD: after the FOOD digits, draws the heart life bar at column 17 (tiles `$5D8–$5DF` at VRAM `$BB00`, the gap between the item tiles and the sprite table; the background is sprite-palette slot 5, pure black, so the HUD stays black) |
