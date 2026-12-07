@@ -22,6 +22,9 @@ def apply_ips(rom, ips):
         else:
             out[off:off+n] = ips[p:p+n]; p += n
 
+# Patcher options -> build settings. Every combination is built and embedded (each IPS is a few KB).
+OPTIONS = [('SAVES', 'Battery save'), ('RUN', 'Double-tap run')]
+import itertools, tempfile
 versions = []
 for rom_path in sys.argv[1:]:
     rom = open(rom_path, 'rb').read()
@@ -32,16 +35,27 @@ for rom_path in sys.argv[1:]:
     table = dict(re.findall(r"0x([0-9A-F]{8}): \('\w+', '([^']+)'\)", src))
     name = table.get('%08X' % crc)
     if not name: raise SystemExit('unrecognised ROM %s' % rom_path)
-    ips = open(os.path.join(ROOT, 'patch', 'Toki Redux - %s.ips' % name), 'rb').read()
-    out = apply_ips(rom, ips)
-    versions.append({'name': name, 'crc': '%08X' % crc, 'out': '%08X' % zlib.crc32(out),
-                     'ips': base64.b64encode(ips).decode()})
+    variants = {}
+    for combo in itertools.product((1, 0), repeat=len(OPTIONS)):
+        key = 'o' + ''.join(map(str, combo))
+        env = dict(os.environ, **{'REDUX_' + k: ('True' if on else 'False') for (k, _), on in zip(OPTIONS, combo)})
+        with tempfile.TemporaryDirectory() as td:
+            subprocess.run([sys.executable, os.path.join(ROOT, 'build_patch.py'), rom_path,
+                            os.path.join(td, 'out.md'), os.path.join(td, 'out.ips')], env=env, check=True, capture_output=True)
+            ips = open(os.path.join(td, 'out.ips'), 'rb').read()
+        if all(combo):   # the default build must match the published patch
+            assert ips == open(os.path.join(ROOT, 'patch', 'Toki Redux - %s.ips' % name), 'rb').read(), 'patch/ is stale: rebuild it'
+        out = apply_ips(rom, ips)
+        variants[key] = {'out': '%08X' % zlib.crc32(out), 'ips': base64.b64encode(ips).decode()}
+    versions.append({'name': name, 'crc': '%08X' % crc, 'variants': variants})
 
 build = subprocess.run(['git', '-C', ROOT, 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True).stdout.strip() or 'local'
 html = open(os.path.join(HERE, 'patcher_template.html')).read()
 html = (html.replace('__VERSIONS__', json.dumps(versions))
             .replace('__HEART__', json.dumps(heart_art.HEART))
-            .replace('__BUILD__', build))
+            .replace('__BUILD__', build)
+            .replace('__OPTIONS__', json.dumps([label for _, label in OPTIONS])))
 os.makedirs(os.path.join(ROOT, 'docs'), exist_ok=True)
 open(os.path.join(ROOT, 'docs', 'index.html'), 'w').write(html)
-for v in versions: print('%-40s %s -> %s' % (v['name'], v['crc'], v['out']))
+for v in versions:
+    for k, x in v['variants'].items(): print('%-40s %s  options %s -> %s' % (v['name'], v['crc'], k, x['out']))

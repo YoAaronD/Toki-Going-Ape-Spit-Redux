@@ -52,6 +52,11 @@ td code{font-size:14px;white-space:nowrap}
 ul{padding-left:1.2em;margin:0}li{margin:4px 0}
 a{color:var(--yellow)}
 .small{color:var(--muted);font-size:14px;margin-top:28px}
+.opts{display:grid;gap:10px;margin:14px 0 4px}
+.opt{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+.opt input{margin-top:4px;accent-color:var(--yellow);width:18px;height:18px}
+.opt b{display:block;color:#fff}
+.opt small{display:block;color:#a9a9a9;font-size:14px}
 @media(prefers-reduced-motion:reduce){.hearts svg{transition:none}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--muted)}}
 </style>
@@ -69,6 +74,7 @@ a{color:var(--yellow)}
       <span>or click to choose a .md, .bin, .gen or .zip file</span>
     </label>
     <input type="file" id="file" accept=".md,.bin,.gen,.zip">
+    <div class="opts" id="opts"></div>
     <div class="status" id="status" aria-live="polite"></div>
     <a class="btn" id="save" hidden>Download patched ROM</a>
   </div>
@@ -76,7 +82,7 @@ a{color:var(--yellow)}
   <section>
     <h2>Supported ROMs</h2>
     <table class="stack">
-      <thead><tr><th>Release</th><th>CRC32 in</th><th>CRC32 out</th></tr></thead>
+      <thead><tr><th>Release</th><th>CRC32 in</th><th>CRC32 out (all options on)</th></tr></thead>
       <tbody id="versions"></tbody>
     </table>
   </section>
@@ -88,6 +94,10 @@ a{color:var(--yellow)}
       <li>5 seconds of invincibility after a hit, with a knockback tumble and the apes' "oof".</li>
       <li>Walks 1.5× faster, with the walk animation sped up to match.</li>
       <li>Star, shoes and spit weapons last twice as long.</li>
+      <li>Tap left or right twice to run (optional).</li>
+      <li>Monkey Biz on the title menu: a practice mode with the game's hidden stage and weapon select.</li>
+      <li>Battery save (optional): CONTINUE from the furthest section you've reached, and Monkey Biz only warps to places you've been.</li>
+      <li>Fixes the original game's crash when the bounce shot is fired on a slope.</li>
     </ul>
   </section>
 
@@ -96,11 +106,19 @@ a{color:var(--yellow)}
 <script>
 {
 const VERSIONS = __VERSIONS__;
+const OPTIONS = __OPTIONS__;
 const HEART = __HEART__;
 const PAL = {3:'#ee4500',4:'#cecece',9:'#422000',5:'#000'};
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const OPT_HELP = ['CONTINUE on the title menu; Monkey Biz only warps to places you have reached. Works on EverDrive, MiSTer, emulators and repro carts with save RAM.',
+                  'Tap left or right twice to run.'];
+let lastFile = null;
+$('opts').innerHTML = OPTIONS.map((o, i) =>
+  `<label class="opt"><input type="checkbox" id="opt${i}" checked> <span><b>${esc(o)}</b><small>${esc(OPT_HELP[i] || '')}</small></span></label>`).join('');
+const optKey = () => 'o' + OPTIONS.map((_, i) => $('opt' + i).checked ? '1' : '0').join('');
+OPTIONS.forEach((_, i) => $('opt' + i).addEventListener('change', () => lastFile && handle(lastFile)));
 
 function heartSvg(grey){
   let r = '';
@@ -118,7 +136,7 @@ function setHearts(n){
 setHearts(0);
 
 $('versions').innerHTML = VERSIONS.map(v =>
-  `<tr><td>${esc(v.name)}</td><td><code>${esc(v.crc)}</code></td><td><code>${esc(v.out)}</code></td></tr>`).join('');
+  `<tr><td>${esc(v.name)}</td><td><code>${esc(v.crc)}</code></td><td><code>${esc(v.variants['o' + '1'.repeat(OPTIONS.length)].out)}</code></td></tr>`).join('');
 
 const TABLE = new Uint32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
 function crc32(b){ let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = TABLE[(c ^ b[i]) & 255] ^ (c >>> 8); return ((c ^ 0xFFFFFFFF) >>> 0).toString(16).toUpperCase().padStart(8, '0'); }
@@ -169,6 +187,7 @@ if (window.claude && typeof window.claude.use === 'function') window.claude.use(
 function show(html){ $('status').innerHTML = html; }
 
 async function handle(file){
+  lastFile = file;
   $('save').hidden = true; if (url) { URL.revokeObjectURL(url); url = null; }
   setHearts(0);
   try{
@@ -176,15 +195,16 @@ async function handle(file){
     if (/\.zip$/i.test(name)) ({ name, data } = await unzipFirstRom(data));
     if (data.length === 0x80000 + 512) throw new Error('this looks like an interleaved .smd dump; convert it to .bin/.md first');
     const crc = crc32(data);
-    const already = VERSIONS.find(v => v.out === crc);
+    const already = VERSIONS.find(v => Object.values(v.variants).some(x => x.out === crc));
     if (already){ setHearts(3); show(`<span class="ok">This ROM is already patched with Redux</span> (${esc(already.name)}).`); return; }
     const v = VERSIONS.find(v => v.crc === crc);
     if (!v) throw new Error(`unrecognised ROM (CRC32 ${crc}). See the supported list below.`);
     setHearts(1);
-    const out = applyIps(data, b64(v.ips));
+    const pv = v.variants[optKey()];
+    const out = applyIps(data, b64(pv.ips));
     setHearts(2);
     const got = crc32(out);
-    if (got !== v.out) throw new Error(`patched ROM has CRC32 ${got}, expected ${v.out}; nothing was saved`);
+    if (got !== pv.out) throw new Error(`patched ROM has CRC32 ${got}, expected ${pv.out}; nothing was saved`);
     setHearts(3);
     outName = name.replace(/\.(md|bin|gen|smd)$/i, '') + ' [Redux].' + (/\.bin$/i.test(name) ? 'bin' : 'md');
     outBlob = new Blob([out], { type: 'application/octet-stream' });

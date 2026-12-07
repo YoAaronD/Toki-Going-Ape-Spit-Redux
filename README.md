@@ -8,11 +8,13 @@ A gameplay patch for **Toki: Going Ape Spit** on the Sega Mega Drive / Genesis. 
 |---|---|---|
 | Walk speed | 1.0 px/frame | 1.5 px/frame (shoes and underwater still add ×1.5 on top) |
 | Walk animation | fixed rate | sped up to match the walk speed (no foot sliding) |
+| Running | — | tap left or right twice (second tap within 0.2 s) and hold to run at 2.25 px/frame; letting go or taking a hit ends it. Shoes stack on top (`RUN`, `RUN_SPEED`, `RUN_WINDOW`) |
 | Health | one hit kills | enemies and projectiles: dies on the **3rd** hit in a life; hearts carry over between stage sections and levels; when you lose a life they stay as they were through the death animation and refill when you respawn |
 | After a hit | — | **5 s** of invincibility, with Toki blinking, plus the enemy apes' "oof" (voice 3) |
 | Knockback | — | hops away from the hit, tumbling through two poses from the death animation, and control comes back on landing (no knockback underwater) |
 | Double jump | — | optional: one extra jump in mid-air, recharged on landing (`DOUBLE_JUMP`, off by default) |
-| Monkey Biz | — | practice mode, the third item on the title menu (between 2 PLAYER START and OPTIONS): pause and hold **B** (up/down = stage, left/right = sub-stage) or **C** (up/down = weapon), then Start to warp. These are the game's own hidden select menus, switched on. Practice runs don't set the top score or enter the ranking |
+| Battery save | — | the game saves to cartridge save RAM whenever you reach a new section. **CONTINUE** (second title-menu item) starts from the furthest section you've reached, with that section's score and lives (never fewer than a new game's). Monkey Biz only warps to sections you've entered in real play (1-1 is always open; the original level-select cheat stays unrestricted). 1-player games only; Monkey Biz runs and the demo never save. Works anywhere that supports Mega Drive save RAM: EverDrive, MiSTer, emulators, repro carts with SRAM. Without save RAM the game plays as before and Monkey Biz is fully open (`SAVES`) |
+| Monkey Biz | — | practice mode on the title menu (just above OPTIONS): pause and hold **B** (up/down = stage, left/right = sub-stage) or **C** (up/down = weapon), then Start to warp. These are the game's own hidden select menus, switched on. Practice runs don't set the top score or enter the ranking |
 | Spikes and pits | instant death | still instant death (optional `SPIKES_HURT`: visible spikes cost a heart and bounce you, and a deadly floor below the top of the HUD still counts as a pit) |
 | Star / shoes | 1024 frames | 2048 frames |
 | Spit weapons | 40 ticks | 80 ticks |
@@ -30,8 +32,10 @@ Or pick the patch for your ROM and apply it yourself with any IPS patcher (Float
 
 | Your ROM | CRC32 | Patch | Patched CRC32 |
 |---|---|---|---|
-| Toki - Going Ape Spit (USA, Europe) | `7362C3F4` | `patch/Toki Redux - Toki - Going Ape Spit (USA, Europe).ips` | `290D71AA` |
-| JuJu Densetsu (Japan) (En) | `D09B1EF1` | `patch/Toki Redux - JuJu Densetsu (Japan) (En).ips` | `FB42DF29` |
+| Toki - Going Ape Spit (USA, Europe) | `7362C3F4` | `patch/Toki Redux - Toki - Going Ape Spit (USA, Europe).ips` | `8F0682AA` |
+| JuJu Densetsu (Japan) (En) | `D09B1EF1` | `patch/Toki Redux - JuJu Densetsu (Japan) (En).ips` | `952C9A08` |
+
+Each release also has a `(no save)` patch, the same thing without the battery save. The online patcher has checkboxes for the battery save and running.
 
 IPS patches don't check which ROM they're applied to, so check your ROM's CRC32 first: the wrong patch on the wrong ROM will break the game.
 
@@ -48,7 +52,7 @@ The script recognises the release by its CRC32. Addresses in `build_patch.py` ar
 All the settings are at the top of `build_patch.py`. The heart artwork is in `heart_art.py` as a 16×16 grid of palette indices, so it's easy to edit by hand. Set `LIFE_ICON = 'banana'` to use the game's banana sprite instead.
 
 
-`TIMER`, `MONKEY_BIZ`, `DOUBLE_JUMP`, `SPIKES_HURT`, `PIT_LINE`, `LIFE_ICON`, `HUD_COL`, `HURT_VOICE`, `WALK_SPEED`, `MAX_HITS`, `IFRAMES`, `HURT_SFX`, `SPIKE_BOUNCE`, `KNOCK_HOP`, `KNOCK_TIME`, `KNOCK_POSE2`, `KNOCK_MIN`, `STAR_TIME`, `SHOES_TIME`, `WEAPON_TIME`
+`SAVES`, `RUN`, `RUN_SPEED`, `RUN_WINDOW`, `FIX_BOUNCE_SLOPE`, `TIMER`, `MONKEY_BIZ`, `DOUBLE_JUMP`, `SPIKES_HURT`, `PIT_LINE`, `LIFE_ICON`, `HUD_COL`, `HURT_VOICE`, `WALK_SPEED`, `MAX_HITS`, `IFRAMES`, `HURT_SFX`, `SPIKE_BOUNCE`, `KNOCK_HOP`, `KNOCK_TIME`, `KNOCK_POSE2`, `KNOCK_MIN`, `STAR_TIME`, `SHOES_TIME`, `WEAPON_TIME`
 
 Settings can also be overridden from the environment as `REDUX_<NAME>`, for example `REDUX_TIMER=False`.
 
@@ -79,7 +83,10 @@ New code lives in free space at `$7D600` (the ROM is `$FF`-padded from `$7D5B2`)
 | `$FF1D2E` | `90(a0)` | hits taken this life |
 | `$FF1D30` | `92(a0)` | knockback timer |
 | `$FF1D32` | `94(a0)` | knockback direction |
-| `$FF0002` | — | the game's cheat byte: bit 0 level select, bit 1 weapon select; bit 7 = Monkey Biz (ours) |
+| `$FF0002` | — | the game's cheat byte: bit 0 level select, bit 1 weapon select; bit 6 = CONTINUE pending, bit 7 = Monkey Biz (ours) |
+| `$FFE000`–`$FFE05F` | — | ours, in RAM the game never touches (`$FFD690`–`$FFEFFF`): last section seen, save state, run detector, and an 80-byte copy of the save |
+
+**Save RAM** (odd bytes from `$200001`, declared in the header at `$1B0`): `'TOKI'`, version, has-continue, a 27-bit visited-section mask, the game's own 68-byte checkpoint record for player 1 (`$FF1BD4`), and a checksum. A blank, missing or corrupted save reads as no save.
 | `$FF1B83` | — | air jump used (borrows the timer's seconds byte, so `DOUBLE_JUMP` needs `TIMER=False` for now) |
 
 **Hooks into the original code:**
@@ -87,14 +94,17 @@ New code lives in free space at `$7D600` (the ROM is `$FF`-padded from `$7D5B2`)
 | Address | What |
 |---|---|
 | `$9882` | double jump: lets one fresh jump press through while airborne (the game normally masks it at `$989A`) |
-| `$9BEA` | horizontal speed from the d-pad (knockback overrides input) |
+| `$9BEA` | horizontal speed from the d-pad (knockback overrides input); also the double-tap run detector |
 | `$9D5C` | enemy body contact → `HURT` (knocked away from the enemy) |
 | `$A888` / `$A9DE` / `$ABE6` | floor / ceiling / wall spike tiles → `KILL` (resets hearts). Pits use the same deadly-floor tiles (`$58`, `$59`, `$73`, `$75`). With `SPIKES_HURT`, the floor handler checks the screen line: at or below `PIT_LINE` (the HUD) it's a pit, otherwise `HURT` + bounce |
 | `$1B4C6` | object/projectile hit → `HURT` |
 | `$2820` | object-area clear (section changes) keeps the hit count |
 | `$93FA` | after a death: hearts refill at respawn (just before the lives decrement) |
 | `$EBFE` | bounce-shot spawn: Toki's angle is rounded to a $40 step before the angle-table lookup (original bug: on a slope the angle is e.g. $28, the word-table index goes odd and the 68000 takes an address error) |
-| `$77FE`, `$78A8`, `$7794`, `$7CC2` | title menu: MONKEY BIZ inserted as the third item, OPTIONS moved to the fourth (text moved to free space; the idle demo moves to index 4) |
+| `$77FE`, `$78A8`, `$7794`, `$7CC2` | title menu built from a list (1 PLAYER START, CONTINUE, 2 PLAYER START, MONKEY BIZ, OPTIONS); text moved to free space, the idle demo index follows the last item |
+| `$91B0` | 1P/2P game loop, every frame: on reaching a new section (state `$28`, player 1, not Monkey Biz), mark it visited and, if it's the furthest yet, store the checkpoint record (`$12066`) and write the save |
+| `$9236` | game start: after CONTINUE, copy the saved record in before the game loads it (`$11FAC`) |
+| `$96B8` | Monkey Biz stage select: if the chosen section isn't visited, move on to the next visited one in the direction pressed |
 | `$9762`, `$8E14` | Monkey Biz runs skip the top score and the ranking |
 | `$11CD4` | HUD: after the FOOD digits, draws the heart life bar at column 17 (tiles `$5D8–$5DF` at VRAM `$BB00`, the gap between the item tiles and the sprite table; the background is sprite-palette slot 5, pure black, so the HUD stays black) |
 | `$57E8` | HUD weapon icon moved from column 21 to 24 |

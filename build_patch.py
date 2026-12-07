@@ -33,6 +33,10 @@ def opt(name, default):
     return {'True': True, 'False': False}.get(v, v)
 
 # ---------------- tunables ----------------
+RUN         = opt('RUN', True)          # double-tap left/right to run
+RUN_SPEED   = 0x00024000   # 16.16 px/frame while running (1.5x the Redux walk)
+RUN_WINDOW  = 12           # frames between release and the second tap
+RUN_PREV, RUN_LAST, RUN_T, RUN_ON = 0xFFE004, 0xFFE005, 0xFFE006, 0xFFE007   # free RAM (see SV_SHADOW)
 WALK_SPEED  = 0x00018000   # 16.16 px/frame. Original = $00010000 (1.0). 1.5x = $18000
 MAX_HITS    = 3            # die on the 3rd hit (original game = 1)
 IFRAMES     = 300          # 5 s at 60 Hz
@@ -53,8 +57,13 @@ KNOCK_MIN   = 8            # knockback lasts at least this many frames
 DOUBLE_JUMP = opt('DOUBLE_JUMP', False)        # one extra jump in mid-air (resets on landing)
 DJ_FLAG     = 0xFF1B83     # 'air jump used' byte: only free when TIMER is off (it's the timer's seconds byte)
 MONKEY_BIZ  = opt('MONKEY_BIZ', True)   # title-menu practice mode: pause-menu stage/weapon select, no scores
-MB_FLAG     = 0xFF0002     # byte: bit 0 level select, bit 1 weapon select (the game's own cheat bits), bit 7 Monkey Biz
+MB_FLAG     = 0xFF0002     # byte: bit 0 level select, bit 1 weapon select (the game's own cheat bits), bit 6 continue pending, bit 7 Monkey Biz
+SV_SHADOW   = 0xFFE000     # word: last section seen in play (index+1, 0 = none)   ($FFD690-$FFEFFF is never used by the game)
+SV_STATE    = 0xFFE002     # byte: 0 save not read yet, 1 save RAM present, 2 no save RAM
+SV_BUF      = 0xFFE010     # 80 bytes: 'TOKI', ver, has-continue, visited bits (long), checkpoint record (68), checksum (word)
+SRAM        = 0x200001     # odd bytes
 LIFE_ICON   = opt('LIFE_ICON', 'heart')      # 'heart' (custom art in heart_art.py) or 'banana' (fruit frame $231)
+SAVES       = opt('SAVES', True)        # battery save (SRAM): CONTINUE on the title menu, Monkey Biz only warps to places you've been
 FIX_BOUNCE_SLOPE = opt('FIX_BOUNCE_SLOPE', True)  # False: keep the original bounce-shot-on-a-slope ADDRESS ERROR crash
 TIMER       = opt('TIMER', True)         # keep the level timer (time over = death, which also refills hearts)
 HUD_COL     = 17 if TIMER else 12   # HUD column of the first heart: after the clock, or where TIME was
@@ -84,6 +93,7 @@ class Asm:
         self.w(op << 8); self.fix.append(('w', len(self.b), lab)); self.w(0)
     def lea_lab(self, lab, reg):   # lea (label).l,aN
         self.w(0x41F9 | (reg << 9)); self.fix.append(('l', len(self.b), lab)); self.l(0)
+    def dbf(self, reg, lab): self.w(0x51C8 | reg); self.fix.append(('w', len(self.b), lab)); self.w(0)
     def jmp(self, a): self.w(0x4EF9); self.l(T(a))
     def jsr(self, a): self.w(0x4EB9); self.l(T(a))
     def done(self):
@@ -102,6 +112,7 @@ class Asm:
         return bytes(self.b)
 
 BNE, BEQ, BCC, BRA, BSR = 0x66, 0x67, 0x64, 0x60, 0x61
+BMI, BPL, BLS = 0x6B, 0x6A, 0x63
 
 # ---- banana graphics: fruit frame $231 = tiles $64-$67 of the item set at $57C94
 def _decomp(rom, a):
@@ -294,16 +305,52 @@ a.L('TK_RET'); a.w(0x4E75)
 
 # ---- walk speed (hooked at $9BEA: move.w 0(a3),d7 / swap d7)
 a.L('SPEED')
-a.w(0x3E2B, 0x0000)                         # move.w 0(a3),d7
+a.w(0x3E2B, 0x0000)                         # move.w 0(a3),d7   d-pad left/right (-1/0/1)
+if RUN:   # double-tap detector (d0 is free here)
+    a.w(0x1039); a.l(RUN_PREV)              # move.b RUN_PREV,d0
+    a.w(0xB007)                             # cmp.b d7,d0
+    a.bcc_s(BEQ, 'RN_SAME')
+    a.w(0x4A00)                             # tst.b d0
+    a.bcc_s(BEQ, 'RN_PRESS')
+    a.w(0x13C0); a.l(RUN_LAST)              # released (or reversed): remember the direction
+    a.w(0x4239); a.l(RUN_T)                 # clr.b RUN_T
+    a.w(0x4239); a.l(RUN_ON)                # clr.b RUN_ON   letting go ends a run
+    a.L('RN_PRESS')
+    a.w(0x13C7); a.l(RUN_PREV)              # move.b d7,RUN_PREV
+    a.w(0x4A07)                             # tst.b d7
+    a.bcc_s(BEQ, 'RN_SAME')
+    a.w(0xBE39); a.l(RUN_LAST)              # cmp.b RUN_LAST,d7   same direction as the last tap?
+    a.bcc_s(BNE, 'RN_SAME')
+    a.w(0x0C39, RUN_WINDOW); a.l(RUN_T)     # cmpi.b #window,RUN_T
+    a.bcc_s(BCC, 'RN_SAME')
+    a.w(0x13FC, 0x0001); a.l(RUN_ON)        # run!
+    a.L('RN_SAME')
+    a.w(0x4A07)                             # tst.b d7
+    a.bcc_s(BNE, 'RN_DONE')
+    a.w(0x0C39, 0x00FF); a.l(RUN_T)         # count released frames (stop at 255)
+    a.bcc_s(BEQ, 'RN_DONE')
+    a.w(0x5239); a.l(RUN_T)
+    a.L('RN_DONE')
 a.w(0x4A68, 0x005C)                         # tst.w 92(a0)
 a.bcc_s(BEQ, 'SP_IN')
+if RUN: a.w(0x4239); a.l(RUN_ON)            # knockback ends a run
 a.w(0x3E28, 0x005E)                         # move.w 94(a0),d7  knockback direction
 a.L('SP_IN')
 a.w(0x4A47)                                 # tst.w d7
 a.bcc_s(BEQ, 'SP_ZERO')
 a.bcc_s(0x6B, 'SP_NEG')                     # bmi
+if RUN:
+    a.w(0x4A39); a.l(RUN_ON)
+    a.bcc_s(BEQ, 'SP_WP')
+    a.w(0x2E3C); a.l(RUN_SPEED); a.w(0x4E75)
+    a.L('SP_WP')
 a.w(0x2E3C); a.l(WALK_SPEED); a.w(0x4E75)   # move.l #spd,d7 / rts
 a.L('SP_NEG')
+if RUN:
+    a.w(0x4A39); a.l(RUN_ON)
+    a.bcc_s(BEQ, 'SP_WN')
+    a.w(0x2E3C); a.l(-RUN_SPEED); a.w(0x4E75)
+    a.L('SP_WN')
 a.w(0x2E3C); a.l(-WALK_SPEED); a.w(0x4E75)
 a.L('SP_ZERO')
 a.w(0x7E00, 0x4E75)                         # moveq #0,d7 / rts
@@ -320,6 +367,9 @@ a.w(0x4A6B, 0x0000)                         # tst.w 0(a3)   d-pad left/right hel
 a.bcc_s(BEQ, 'AN_DONE')                     # no: standing pose (game parks counter at 6)
 a.w(0x4A68, 0x0050)                         # tst.w 80(a0)  shoes?
 a.bcc_s(BNE, 'AN_EXTRA')
+if RUN:
+    a.w(0x4A39); a.l(RUN_ON)                # running: fast cycle too
+    a.bcc_s(BNE, 'AN_EXTRA')
 a.w(0x0C39, 0x0002); a.l(0xFF1B8A)          # cmpi.b #2,($FF1B8A).l
 a.bcc_s(BEQ, 'AN_EXTRA')
 a.w(0x0828, 0x0000, 0x0047)                 # btst #0,71(a0)  every other frame
@@ -477,32 +527,34 @@ a.jmp(0x12276)                              # lives - 1, as before
 # game's own pause-menu level select (hold B) and weapon select (hold C) switched on; scores are
 # kept out of the top score and the ranking. Starting a normal game switches it all off again.
 def text_row(t): return t.ljust(16)[:16].encode('ascii')
+# title menu: items in order; MENU dispatches the cursor index to each item's action
+MENU_ITEMS = ['1P'] + (['CONT'] if SAVES else []) + ['2P'] + (['MB'] if MONKEY_BIZ else []) + ['OPT']
+_names = {'1P': '1 PLAYER START', 'CONT': 'CONTINUE', '2P': '2 PLAYER START', 'MB': 'MONKEY BIZ', 'OPT': 'OPTIONS'}
+_rows = []
+for _k in MENU_ITEMS: _rows += ['  ' + _names[_k], '']
+_rows = _rows[:-1]
 a.L('MENUTEXT')
-a.l(0x0000C79A); a.w(0x8000, 0x000F, 0x0006)  # VRAM, attr, width-1, rows-1 (was 4 = 5 rows)
-a.b += b''.join(text_row(t) for t in ('  1 PLAYER START', '', '  2 PLAYER START', '', '  MONKEY BIZ', '', '  OPTIONS'))
+a.l(0x0000C79A); a.w(0x8000, 0x000F, len(_rows) - 1)   # VRAM, attr, width-1, rows-1
+a.b += b''.join(text_row(t) for t in _rows)
 a.L('MENU')                                 # replaces the title menu dispatch at $78A8
 a.w(0x3039); a.l(0xFF0238)                  # move.w ($FF0238).l,d0
-a.w(0x0C40, 0x0002)                         # cmpi.w #2,d0   MONKEY BIZ is the 3rd item
-a.bcc_s(BEQ, 'MN_BIZ')
-a.w(0x0C40, 0x0004)                         # cmpi.w #4,d0   idle demo (was index 3)
+a.w(0x0C40, len(MENU_ITEMS))                # cmpi.w #n,d0   idle demo index
 a.bcc_s(BNE, 'MN_NOTDEMO')
 a.jmp(0x7914)
 a.L('MN_NOTDEMO')
-a.w(0x0C40, 0x0003)                         # cmpi.w #3,d0   OPTIONS moved down to the 4th item
-a.bcc_s(BNE, 'MN_NORMAL')
-a.w(0x7002)                                 # moveq #2,d0    -> original options entry
-a.L('MN_NORMAL')
 a.w(0x0839, 0x0007); a.l(MB_FLAG)           # btst #7,(MB_FLAG).l   coming from Monkey Biz?
 a.bcc_s(BEQ, 'MN_GO')
-a.w(0x0239, 0x007C); a.l(MB_FLAG)           # andi.b #$7C,(MB_FLAG).l   level/weapon select + MB off
+a.w(0x0239, 0x003C); a.l(MB_FLAG)           # andi.b #$3C,(MB_FLAG).l   level/weapon select, MB, continue off
 a.L('MN_GO')
-a.w(0xD040, 0xD040)                         # add.w d0,d0 / add.w d0,d0
-a.w(0x4DF9); a.l(T(0x78B8))                 # lea (original jump table).l,a6
-a.w(0x2C76, 0x0000)                         # movea.l 0(a6,d0.w),a6
-a.w(0x4ED6)                                 # jmp (a6)
-a.L('MN_BIZ')
-a.w(0x0039, 0x0083); a.l(MB_FLAG)           # ori.b #$83,(MB_FLAG).l
-a.jmp(0x78C8)                               # 1 PLAYER START
+_act = {'1P': (None, 0x78C8), 'CONT': (0x40, 0x78C8), '2P': (None, 0x78E4), 'MB': (0x83, 0x78C8), 'OPT': (None, 0x7900)}
+for _i, _k in enumerate(MENU_ITEMS):
+    a.w(0x0C40, _i)                         # cmpi.w #i,d0
+    a.bcc_s(BNE, 'MN_%d' % (_i + 1))
+    _or, _tgt = _act[_k]
+    if _or: a.w(0x0039, _or); a.l(MB_FLAG)  # ori.b #flags,(MB_FLAG).l
+    a.jmp(_tgt)
+    a.L('MN_%d' % (_i + 1))
+a.jmp(0x78C8)
 a.L('TOPSCORE')                             # replaces move.l ($FF000A).l,d0 at $9762
 a.w(0x0839, 0x0007); a.l(MB_FLAG)           # btst #7,(MB_FLAG).l
 a.bcc_s(BNE, 'TS_SKIP')
@@ -532,6 +584,165 @@ a.w(0x4DF9); a.l(T(0xEC40))                 # lea (angle table).l,a6
 a.w(0x3436, 0x2000)                         # move.w 0(a6,d2.w),d2
 a.w(0x2C5F)                                 # movea.l (sp)+,a6
 a.w(0x4E75)
+
+# ---- battery save (SAVES): one 80-byte record in save RAM (odd bytes from $200001)
+#   0 'TOKI'  4 version  5 has-continue  6 visited sections (long, bit = stage*3+sub)
+#   10 the game's own 68-byte checkpoint record for player 1 ($FF1BD4)  78 checksum
+# Written whenever play reaches a new section (furthest section reached = the CONTINUE point;
+# every section entered = unlocked in Monkey Biz). No save RAM -> the game plays as before.
+if SAVES:
+    a.L('SV_ENSURE')                        # read + validate save RAM once
+    a.w(0x48E7, 0xF0C0)                     # movem.l d0-d3/a0-a1,-(sp)
+    a.w(0x4A39); a.l(SV_STATE)              # tst.b SV_STATE
+    a.bcc_w(BNE, 'SE_DONE')
+    a.w(0x13FC, 0x0001); a.l(0xA130F1)      # move.b #1,($A130F1).l   save RAM on (harmless without a mapper)
+    a.w(0x43F9); a.l(SRAM + 0x3FFE)         # lea (last save byte).l,a1
+    a.w(0x1411)                             # move.b (a1),d2
+    a.w(0x76A5)                             # moveq #-$5B,d3   ($A5)
+    a.w(0x1283, 0x4E71)                     # move.b d3,(a1) / nop
+    a.w(0x1211, 0xB203)                     # move.b (a1),d1 / cmp.b d3,d1   (no $A5 in the prefetch: open bus can't fake it)
+    a.bcc_s(BNE, 'SE_NO')
+    a.w(0x765A)                             # moveq #$5A,d3
+    a.w(0x1283, 0x4E71, 0x1211, 0xB203)
+    a.bcc_s(BNE, 'SE_NO')
+    a.w(0x1282)                             # move.b d2,(a1)
+    a.w(0x41F9); a.l(SRAM)                  # lea SRAM,a0
+    a.w(0x43F9); a.l(SV_BUF)                # lea SV_BUF,a1
+    a.w(0x704F)                             # moveq #79,d0
+    a.L('SE_RD'); a.w(0x12D0, 0x5488); a.dbf(0, 'SE_RD')     # move.b (a0),(a1)+ / addq.l #2,a0
+    a.w(0x0CB9); a.l(0x544F4B49); a.l(SV_BUF)                # cmpi.l #'TOKI',SV_BUF
+    a.bcc_s(BNE, 'SE_FRESH')
+    a.w(0x0C39, 0x0001); a.l(SV_BUF + 4)                     # cmpi.b #1,SV_BUF+4
+    a.bcc_s(BNE, 'SE_FRESH')
+    a.bcc_w(BSR, 'SV_SUM')
+    a.w(0xB279); a.l(SV_BUF + 78)                            # cmp.w SV_BUF+78,d1
+    a.bcc_s(BEQ, 'SE_OK')
+    a.L('SE_FRESH')
+    a.w(0x43F9); a.l(SV_BUF); a.w(0x7013)                    # lea SV_BUF,a1 / moveq #19,d0
+    a.L('SE_CL'); a.w(0x4299); a.dbf(0, 'SE_CL')             # clr.l (a1)+
+    a.w(0x23FC); a.l(0x544F4B49); a.l(SV_BUF)                # move.l #'TOKI',SV_BUF
+    a.w(0x13FC, 0x0001); a.l(SV_BUF + 4)                     # move.b #1,SV_BUF+4
+    a.L('SE_OK')
+    a.w(0x13FC, 0x0001); a.l(SV_STATE)
+    a.bcc_s(BRA, 'SE_DONE')
+    a.L('SE_NO')
+    a.w(0x13FC, 0x0002); a.l(SV_STATE)
+    a.L('SE_DONE')
+    a.w(0x4CDF, 0x030F)                     # movem.l (sp)+,d0-d3/a0-a1
+    a.w(0x4E75)
+
+    a.L('SV_SUM')                           # d1 = checksum of SV_BUF[0..77]   (uses d0,d2,a1)
+    a.w(0x43F9); a.l(SV_BUF)
+    a.w(0x7200, 0x7400, 0x704D)             # moveq #0,d1 / moveq #0,d2 / moveq #77,d0
+    a.L('SS_L'); a.w(0x1419, 0xD242); a.dbf(0, 'SS_L')       # move.b (a1)+,d2 / add.w d2,d1
+    a.w(0x0A41, 0x5AA5)                     # eori.w #$5AA5,d1
+    a.w(0x4E75)
+
+    a.L('SV_WRITE')                         # checksum + copy SV_BUF to save RAM   (uses d0-d2,a0,a1)
+    a.bcc_w(BSR, 'SV_SUM')
+    a.w(0x33C1); a.l(SV_BUF + 78)           # move.w d1,SV_BUF+78
+    a.w(0x43F9); a.l(SV_BUF); a.w(0x41F9); a.l(SRAM); a.w(0x704F)
+    a.L('SW_L'); a.w(0x1099, 0x5488); a.dbf(0, 'SW_L')       # move.b (a1)+,(a0) / addq.l #2,a0
+    a.w(0x4E75)
+
+    a.L('SAVECHK')                          # every frame of the 1P/2P game loop ($91B0)
+    a.w(0x48E7, 0xF8F0)                     # movem.l d0-d4/a0-a3,-(sp)
+    a.w(0x0C79, 0x0028); a.l(0xFF00F0)      # cmpi.w #$28,($FF00F0).l   playing?
+    a.bcc_w(BNE, 'SC_OUT')
+    a.w(0x4A79); a.l(0xFF1B6C)              # tst.w ($FF1B6C).l   player 1 only
+    a.bcc_w(BNE, 'SC_OUT')
+    a.w(0x0839, 0x0000); a.l(0xFF00E7)      # btst #0,($FF00E7).l   2-player game?
+    a.bcc_w(BNE, 'SC_OUT')
+    a.w(0x0839, 0x0007); a.l(MB_FLAG)       # btst #7,MB_FLAG   not in Monkey Biz
+    a.bcc_w(BNE, 'SC_OUT')
+    a.w(0x7000, 0x1039); a.l(0xFF1B8A)      # moveq #0,d0 / move.b stage,d0
+    a.w(0xC0FC, 0x0003)                     # mulu #3,d0
+    a.w(0x7200, 0x1239); a.l(0xFF1B8B)      # moveq #0,d1 / move.b sub,d1
+    a.w(0xD041)                             # add.w d1,d0   section index
+    a.w(0x0C40, 27)
+    a.bcc_w(BCC, 'SC_OUT')
+    a.w(0x5240, 0xB079); a.l(SV_SHADOW)     # addq.w #1,d0 / cmp.w SV_SHADOW,d0
+    a.bcc_w(BEQ, 'SC_OUT')
+    a.w(0x33C0); a.l(SV_SHADOW); a.w(0x5340)  # move.w d0,SV_SHADOW / subq.w #1,d0
+    a.bcc_w(BSR, 'SV_ENSURE')
+    a.w(0x0C39, 0x0001); a.l(SV_STATE)
+    a.bcc_w(BNE, 'SC_OUT')
+    a.w(0x2239); a.l(SV_BUF + 6); a.w(0x01C1); a.w(0x23C1); a.l(SV_BUF + 6)   # visited |= 1<<d0
+    a.w(0x4A39); a.l(SV_BUF + 5)            # tst.b has-continue
+    a.bcc_s(BEQ, 'SC_NEW')
+    a.w(0x7200, 0x1239); a.l(SV_BUF + 16); a.w(0xC2FC, 0x0003)   # saved stage*3
+    a.w(0x7400, 0x1439); a.l(SV_BUF + 17); a.w(0xD242)           # + saved sub
+    a.w(0xB041)                             # cmp.w d1,d0
+    a.bcc_s(BLS, 'SC_WR')                   # not further than the continue point: just the visited bit
+    a.L('SC_NEW')
+    a.jsr(0x12066)                          # the game's own 'store checkpoint record'
+    a.w(0x41F9); a.l(0xFF1BD4); a.w(0x43F9); a.l(SV_BUF + 10); a.w(0x7243)   # lea record,a0 / lea buf,a1 / moveq #67,d1
+    a.L('SC_CP'); a.w(0x12D8); a.dbf(1, 'SC_CP')
+    a.w(0x4279); a.l(SV_BUF + 10 + 22)      # clr.w (record checkpoint position): start of the section
+    a.w(0x13FC, 0x0001); a.l(SV_BUF + 5)
+    a.L('SC_WR')
+    a.bcc_w(BSR, 'SV_WRITE')
+    a.L('SC_OUT')
+    a.w(0x4CDF, 0x0F1F)                     # movem.l (sp)+,d0-d4/a0-a3
+    a.w(0x4DF9); a.l(T(0x91C4))             # lea (game loop table).l,a6
+    a.w(0x4E75)
+
+    a.L('CONTLOAD')                         # game start ($9236): CONTINUE -> load the saved record first
+    a.w(0x08B9, 0x0006); a.l(MB_FLAG)       # bclr #6,MB_FLAG
+    a.bcc_s(BEQ, 'CL_GO')
+    a.w(0x48E7, 0xC0C0)                     # movem.l d0-d1/a0-a1,-(sp)
+    a.bcc_w(BSR, 'SV_ENSURE')
+    a.w(0x0C39, 0x0001); a.l(SV_STATE)
+    a.bcc_s(BNE, 'CL_X')
+    a.w(0x4A39); a.l(SV_BUF + 5)
+    a.bcc_s(BEQ, 'CL_X')
+    a.w(0x1239); a.l(0xFF1BD4 + 4)          # move.b (new game's lives),d1
+    a.w(0x41F9); a.l(SV_BUF + 10); a.w(0x43F9); a.l(0xFF1BD4); a.w(0x7043)
+    a.L('CL_CP'); a.w(0x12D8); a.dbf(0, 'CL_CP')
+    a.w(0xB239); a.l(0xFF1BD4 + 4)          # cmp.b (saved lives),d1
+    a.bcc_s(BLS, 'CL_X')                    # saved >= starting lives: keep
+    a.w(0x13C1); a.l(0xFF1BD4 + 4)          # else continue with the starting lives
+    a.L('CL_X')
+    a.w(0x4CDF, 0x0303)                     # movem.l (sp)+,d0-d1/a0-a1
+    a.L('CL_GO')
+    a.jmp(0x11FAC)
+
+    a.L('GATE')                             # Monkey Biz stage select ($96B8): only sections you've entered
+    a.w(0x0839, 0x0007); a.l(MB_FLAG)
+    a.bcc_w(BEQ, 'GT_FIN')                  # the game's own level-select cheat stays unrestricted
+    a.w(0x48E7, 0xF0C0)
+    a.bcc_w(BSR, 'SV_ENSURE')
+    a.w(0x0C39, 0x0001); a.l(SV_STATE)
+    a.bcc_s(BNE, 'GT_X')                    # no save RAM: everything open
+    a.w(0x7000, 0x1039); a.l(0xFF1B8A); a.w(0xC0FC, 0x0003)
+    a.w(0x7200, 0x1239); a.l(0xFF1B8B); a.w(0xD041)
+    a.w(0x3439); a.l(0xFFF4E6); a.w(0xD479); a.l(0xFFF4E8)   # d2 = direction pressed
+    a.w(0x2239); a.l(SV_BUF + 6); a.w(0x08C1, 0x0000)        # d1 = visited | 1-1
+    a.w(0x761A)                             # moveq #26,d3
+    a.L('GT_LP')
+    a.w(0x0101)                             # btst d0,d1
+    a.bcc_s(BNE, 'GT_FOUND')
+    a.w(0x4A42)                             # tst.w d2
+    a.bcc_s(BMI, 'GT_DEC')
+    a.w(0x5240, 0x0C40, 27)                 # addq.w #1,d0 / cmpi.w #27,d0
+    a.bcc_s(BNE, 'GT_NX')
+    a.w(0x7000)
+    a.bcc_s(BRA, 'GT_NX')
+    a.L('GT_DEC')
+    a.w(0x5340)                             # subq.w #1,d0
+    a.bcc_s(BPL, 'GT_NX')
+    a.w(0x701A)                             # moveq #26,d0
+    a.L('GT_NX')
+    a.dbf(3, 'GT_LP')
+    a.w(0x7000)
+    a.L('GT_FOUND')
+    a.w(0x80FC, 0x0003)                     # divu #3,d0
+    a.w(0x13C0); a.l(0xFF1B8A); a.w(0x4840); a.w(0x13C0); a.l(0xFF1B8B)
+    a.L('GT_X')
+    a.w(0x4CDF, 0x030F)
+    a.L('GT_FIN')
+    a.w(0x0079, 0x2200); a.l(0xFF00E6)      # ori.w #$2200,($FF00E6).l   (replaced instruction)
+    a.w(0x4E75)
 
 code = a.done()
 L = a.labels
@@ -563,14 +774,17 @@ patches = [
     *([(0x9882, '302800360800', jsr_b(L['DJ']), 'double jump hook'),
        (0x9888, '0002', bytes.fromhex('4E71'), 'nop (rest of btst)')] if DOUBLE_JUMP else []),
     (0x2820, '41F900FF1CD4', jmp_b(L['CLEARKEEP']), 'object clear keeps hit count'),
-    *([(0x77FE, '43F900004F86', bytes.fromhex('43F9') + struct.pack('>I', L['MENUTEXT']), 'title menu text with MONKEY BIZ'),
-       (0x7794, '0003', bytes.fromhex('0004'), 'idle demo: menu index 3 -> 4'),
-       (0x7CC2, '7002', bytes.fromhex('7003'), 'title cursor wraps to item 3'),
-       (0x7CC6, '0003', bytes.fromhex('0004'), 'title cursor: 4 items'),
-       (0x78A8, '303900FF0238', jmp_b(L['MENU']), 'title menu dispatch'),
-       (0x9762, '203900FF000A', jsr_b(L['TOPSCORE']), 'Monkey Biz: no top score'),
+    *([(0x77FE, '43F900004F86', bytes.fromhex('43F9') + struct.pack('>I', L['MENUTEXT']), 'title menu text'),
+       (0x7794, '0003', struct.pack('>H', len(MENU_ITEMS)), 'idle demo: menu index after the last item'),
+       (0x7CC2, '7002', struct.pack('>H', 0x7000 | (len(MENU_ITEMS) - 1)), 'title cursor wraps to the last item'),
+       (0x7CC6, '0003', struct.pack('>H', len(MENU_ITEMS)), 'title cursor: item count'),
+       (0x78A8, '303900FF0238', jmp_b(L['MENU']), 'title menu dispatch')] if (MONKEY_BIZ or SAVES) else []),
+    *([(0x9762, '203900FF000A', jsr_b(L['TOPSCORE']), 'Monkey Biz: no top score'),
        (0x8E14, '223900FF1B7E', jsr_b(L['RANKCHK']), 'Monkey Biz: no ranking entry')] if MONKEY_BIZ else []),
     (0x93FA, '4EB900012276', jsr_b(L['RESPAWN']), 'death -> respawn: refill hearts'),
+    *([(0x91B0, '4DF9000091C4', jsr_b(L['SAVECHK']), 'game loop: save on reaching a new section'),
+       (0x9236, '4EB900011FAC', jsr_b(L['CONTLOAD']), 'game start: CONTINUE loads the saved record')] if SAVES else []),
+    *([(0x96B8, '0079220000FF00E6', jsr_b(L['GATE']) + b'\x4E\x71', 'Monkey Biz stage select: visited sections only')] if (SAVES and MONKEY_BIZ) else []),
     *([(0xEBFE, 'EA4A343B203E', jsr_b(L['BOUNCEANG']), 'fix: bounce shot on a slope (address error)')] if FIX_BOUNCE_SLOPE else []),
     *([] if TIMER else [(0x11DEC, '4A39', bytes.fromhex('4E75'), 'timer countdown disabled (rts)')]),
     (0xA2B2, '0400', struct.pack('>H', SHOES_TIME), 'shoes duration'),
@@ -597,6 +811,9 @@ def build(src, dst):
         assert _masked(cur) == _masked(exp), ('original code not found', TARGET, hex(addr), cur.hex(), exp.hex(), note)
         rom[addr:addr+len(new)] = new
     rom[FREE:FREE+len(code)] = code
+    if SAVES:   # header: battery-backed save RAM, odd bytes $200001-$203FFF
+        assert rom[0x1B0:0x1BC] == b' ' * 12, 'header save-RAM field not blank'
+        rom[0x1B0:0x1BC] = b'RA\xF8\x20' + struct.pack('>II', 0x200001, 0x203FFF)
     s = sum(struct.unpack('>%dH' % ((len(rom)-0x200)//2), rom[0x200:])) & 0xFFFF
     rom[0x18E:0x190] = struct.pack('>H', s)
     open(dst, 'wb').write(rom)
