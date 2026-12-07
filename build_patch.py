@@ -9,7 +9,9 @@ Changes:
   5. Walk animation sped up to match the new walk speed
   7. Level timer kept (TIMER=True; time over = death and refills hearts) - or disabled with TIMER=False
   9. Double jump (DOUBLE_JUMP, off by default)
- 10. Hearts persist across section changes
+ 12. MONKEY BIZ practice mode on the title menu (pause: hold B = stage select, hold C = weapon select)
+ 10. Hearts persist across section changes; after a death they stay as they were through the
+     death animation and refill when Toki respawns
  11. Spikes and pits kill instantly (SPIKES_HURT=False). With SPIKES_HURT=True, visible
      spikes cost a heart instead, and a deadly floor below the top of the HUD still counts as a pit
   8. HUD life bar: three hearts after the clock (weapon icon moved right), greyed out as you take hits
@@ -50,6 +52,8 @@ KNOCK_POSE2 = 10           # frames of pose $29 before switching to $2C
 KNOCK_MIN   = 8            # knockback lasts at least this many frames
 DOUBLE_JUMP = opt('DOUBLE_JUMP', False)        # one extra jump in mid-air (resets on landing)
 DJ_FLAG     = 0xFF1B83     # 'air jump used' byte: only free when TIMER is off (it's the timer's seconds byte)
+MONKEY_BIZ  = opt('MONKEY_BIZ', True)   # title-menu practice mode: pause-menu stage/weapon select, no scores
+MB_FLAG     = 0xFF0002     # byte: bit 0 level select, bit 1 weapon select (the game's own cheat bits), bit 7 Monkey Biz
 LIFE_ICON   = opt('LIFE_ICON', 'heart')      # 'heart' (custom art in heart_art.py) or 'banana' (fruit frame $231)
 TIMER       = opt('TIMER', True)         # keep the level timer (time over = death, which also refills hearts)
 HUD_COL     = 17 if TIMER else 12   # HUD column of the first heart: after the clock, or where TIME was
@@ -204,7 +208,8 @@ a.jsr(0x40D4 if (HURT_VOICE and not SFX_TEST) else 0x40BC)   # play voice / soun
 a.w(0x4CDF, 0x7EFE)                         # movem.l (sp)+,d1-d7/a1-a6
 a.L('RET'); a.w(0x4E75)                     # rts
 a.L('KILL')
-a.w(0x42A8, 0x0058)                         # clr.l 88(a0)   reset timer + hits
+a.w(0x4268, 0x0058)                         # clr.w 88(a0)   i-frames off; hits kept, so the HUD shows
+                                            #                them through the death animation (reset in RESPAWN)
 a.w(0x42A8, 0x005C)                         # clr.l 92(a0)   reset knockback
 a.L('KILLRAW')
 a.jmp(0xABF0)                               # original kill routine
@@ -460,6 +465,56 @@ a.bcc_s(BNE, 'CK_LOOP')
 a.w(0x33DF); a.l(0xFF1D2E)                  # move.w (sp)+,($FF1D2E).l
 a.w(0x4E75)
 
+# ---- hearts refill when Toki respawns, not the moment he dies
+# (hooked at $93FA: jsr $12276, the lives decrement that only runs after a death)
+a.L('RESPAWN')
+a.w(0x4279); a.l(0xFF1D2E)                  # clr.w ($FF1D2E).l   hits taken -> full hearts
+a.jmp(0x12276)                              # lives - 1, as before
+
+# ---- Monkey Biz: practice mode on the title menu
+# Item 3 on the title menu (the idle demo moves from index 3 to 4). Starts a 1-player game with the
+# game's own pause-menu level select (hold B) and weapon select (hold C) switched on; scores are
+# kept out of the top score and the ranking. Starting a normal game switches it all off again.
+def text_row(t): return t.ljust(16)[:16].encode('ascii')
+a.L('MENUTEXT')
+a.l(0x0000C79A); a.w(0x8000, 0x000F, 0x0006)  # VRAM, attr, width-1, rows-1 (was 4 = 5 rows)
+a.b += b''.join(text_row(t) for t in ('  1 PLAYER START', '', '  2 PLAYER START', '', '  OPTIONS', '', '  MONKEY BIZ'))
+a.L('MENU')                                 # replaces the title menu dispatch at $78A8
+a.w(0x3039); a.l(0xFF0238)                  # move.w ($FF0238).l,d0
+a.w(0x0C40, 0x0003)                         # cmpi.w #3,d0
+a.bcc_s(BEQ, 'MN_BIZ')
+a.w(0x0C40, 0x0004)                         # cmpi.w #4,d0   idle demo (was index 3)
+a.bcc_s(BNE, 'MN_NORMAL')
+a.jmp(0x7914)
+a.L('MN_NORMAL')
+a.w(0x0839, 0x0007); a.l(MB_FLAG)           # btst #7,(MB_FLAG).l   coming from Monkey Biz?
+a.bcc_s(BEQ, 'MN_GO')
+a.w(0x0239, 0x007C); a.l(MB_FLAG)           # andi.b #$7C,(MB_FLAG).l   level/weapon select + MB off
+a.L('MN_GO')
+a.w(0xD040, 0xD040)                         # add.w d0,d0 / add.w d0,d0
+a.w(0x4DF9); a.l(T(0x78B8))                 # lea (original jump table).l,a6
+a.w(0x2C76, 0x0000)                         # movea.l 0(a6,d0.w),a6
+a.w(0x4ED6)                                 # jmp (a6)
+a.L('MN_BIZ')
+a.w(0x0039, 0x0083); a.l(MB_FLAG)           # ori.b #$83,(MB_FLAG).l
+a.jmp(0x78C8)                               # 1 PLAYER START
+a.L('TOPSCORE')                             # replaces move.l ($FF000A).l,d0 at $9762
+a.w(0x0839, 0x0007); a.l(MB_FLAG)           # btst #7,(MB_FLAG).l
+a.bcc_s(BNE, 'TS_SKIP')
+a.w(0x2039); a.l(0xFF000A)                  # move.l ($FF000A).l,d0
+a.w(0x4E75)
+a.L('TS_SKIP')
+a.w(0x588F); a.jmp(0x977A)                  # skip the top-score update
+a.L('RANKCHK')                              # replaces move.l ($FF1B7E).l,d1 at $8E14
+a.w(0x0839, 0x0007); a.l(MB_FLAG)           # btst #7,(MB_FLAG).l
+a.bcc_s(BNE, 'RK_SKIP')
+a.w(0x2239); a.l(0xFF1B7E)                  # move.l ($FF1B7E).l,d1
+a.w(0x4E75)
+a.L('RK_SKIP')
+a.w(0x588F)                                 # drop our return: return from the ranking routine
+a.w(0x33FC, 0xFFFF); a.l(0xFF00C2)          # move.w #-1,($FF00C2).l   'no rank'
+a.w(0x4E75)
+
 code = a.done()
 L = a.labels
 
@@ -490,6 +545,14 @@ patches = [
     *([(0x9882, '302800360800', jsr_b(L['DJ']), 'double jump hook'),
        (0x9888, '0002', bytes.fromhex('4E71'), 'nop (rest of btst)')] if DOUBLE_JUMP else []),
     (0x2820, '41F900FF1CD4', jmp_b(L['CLEARKEEP']), 'object clear keeps hit count'),
+    *([(0x77FE, '43F900004F86', bytes.fromhex('43F9') + struct.pack('>I', L['MENUTEXT']), 'title menu text with MONKEY BIZ'),
+       (0x7794, '0003', bytes.fromhex('0004'), 'idle demo: menu index 3 -> 4'),
+       (0x7CC2, '7002', bytes.fromhex('7003'), 'title cursor wraps to item 3'),
+       (0x7CC6, '0003', bytes.fromhex('0004'), 'title cursor: 4 items'),
+       (0x78A8, '303900FF0238', jmp_b(L['MENU']), 'title menu dispatch'),
+       (0x9762, '203900FF000A', jsr_b(L['TOPSCORE']), 'Monkey Biz: no top score'),
+       (0x8E14, '223900FF1B7E', jsr_b(L['RANKCHK']), 'Monkey Biz: no ranking entry')] if MONKEY_BIZ else []),
+    (0x93FA, '4EB900012276', jsr_b(L['RESPAWN']), 'death -> respawn: refill hearts'),
     *([] if TIMER else [(0x11DEC, '4A39', bytes.fromhex('4E75'), 'timer countdown disabled (rts)')]),
     (0xA2B2, '0400', struct.pack('>H', SHOES_TIME), 'shoes duration'),
     (0xA2C4, '0400', struct.pack('>H', STAR_TIME), 'star duration'),
