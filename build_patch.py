@@ -37,6 +37,9 @@ RUN         = opt('RUN', True)          # double-tap left/right to run
 RUN_SPEED   = 0x00024000   # 16.16 px/frame while running (1.5x the Redux walk)
 RUN_WINDOW  = 12           # frames between release and the second tap
 RUN_PREV, RUN_LAST, RUN_T, RUN_ON = 0xFFE004, 0xFFE005, 0xFFE006, 0xFFE007   # free RAM (see SV_SHADOW)
+RUN_PH      = 0xFFE008     # word: gallop animation tick
+RUN_GALLOP  = opt('RUN_GALLOP', True)   # draw the run with the all-fours frames $10-$14 (tileset 1)
+GALLOP_TICKS = 4           # ticks per gallop frame (fixed: the code divides with lsr #2)
 WALK_SPEED  = 0x00018000   # 16.16 px/frame. Original = $00010000 (1.0). 1.5x = $18000
 MAX_HITS    = 3            # die on the 3rd hit (original game = 1)
 IFRAMES     = 300          # 5 s at 60 Hz
@@ -384,6 +387,15 @@ a.w(0x1012, 0x4880, 0x4E75)                 # move.b (a2),d0 / ext.w d0 / rts
 a.L('ANIMSEL')
 a.w(0x4A68, 0x005C)                         # tst.w 92(a0)
 a.bcc_s(BNE, 'AS_HURT')
+if RUN and RUN_GALLOP:   # running on the walk table: keep tileset 1 (all-fours frames) loaded
+    a.w(0x4A39); a.l(RUN_ON)
+    a.bcc_s(BEQ, 'AS_NORM')
+    a.w(0xB5FC); a.l(T(0x9F68))             # cmpa.l #walk-table,a2
+    a.bcc_s(BNE, 'AS_NORM')
+    a.w(0x528A)                             # addq.l #1,a2   (skip the table's tileset byte)
+    a.w(0x7001)                             # moveq #1,d0
+    a.w(0xB068, 0x003E, 0x4E75)             # cmp.w 62(a0),d0 / rts   -> game uploads tileset 1 if needed
+    a.L('AS_NORM')
 a.w(0x7000, 0x101A, 0xB068, 0x003E, 0x4E75) # moveq #0,d0 / move.b (a2)+,d0 / cmp.w 62(a0),d0 / rts
 a.L('AS_HURT')
 a.w(0x588F)                                 # addq.l #4,sp
@@ -400,6 +412,42 @@ a.jmp(0x9FE8)
 a.L('DRAW')
 a.w(0x4A68, 0x005C)                         # tst.w 92(a0)
 a.bcc_s(BNE, 'DR_HURT')
+if RUN and RUN_GALLOP:   # tileset 1 (all-fours) loaded but a walk frame selected = running: draw the gallop
+    a.w(0x0C68, 0x0001, 0x003E)             # cmpi.w #1,62(a0)
+    a.bcc_s(BNE, 'DR_PLAIN')
+    a.w(0x3228, 0x0002)                     # move.w 2(a0),d1
+    a.w(0x0C41, 0x0043)                     # cmpi.w #$43,d1
+    a.bcc_s(0x6D, 'DR_NM')                  # blt
+    a.w(0x0441, 0x0043)                     # subi.w #$43,d1   mirrored set
+    a.L('DR_NM')
+    a.w(0x0C41, 0x000F)                     # cmpi.w #$0F,d1   walk table's airborne frame (ran off a ledge)
+    a.bcc_s(BEQ, 'DR_RUN')
+    a.w(0x0C41, 0x0006)                     # cmpi.w #6,d1     walk frames $01-$06
+    a.bcc_s(0x62, 'DR_PLAIN')               # bhi: not a walk frame (crawl etc.): leave it
+    a.L('DR_RUN')
+    a.w(0x2F08)                             # move.l a0,-(sp)
+    a.w(0x3F28, 0x0002)                     # move.w 2(a0),-(sp)
+    a.w(0x3039); a.l(RUN_PH)                # move.w RUN_PH,d0
+    a.w(0x5240)                             # addq.w #1,d0
+    a.w(0x0C40, GALLOP_TICKS * 5)           # cmpi.w #ticks*5,d0
+    a.bcc_s(BNE, 'DR_PH')
+    a.w(0x7000)
+    a.L('DR_PH')
+    a.w(0x33C0); a.l(RUN_PH)                # move.w d0,RUN_PH
+    a.w(0xE448)                             # lsr.w #2,d0   (GALLOP_TICKS = 4)
+    a.w(0x0640, 0x0010)                     # addi.w #$10,d0
+    a.w(0x0C41, 0x000F)
+    a.bcc_s(BNE, 'DR_GO')
+    a.w(0x7013)                             # moveq #$13,d0    hold the stretched pose in the air
+    a.L('DR_GO')
+    a.w(0x0C68, 0x0043, 0x0002)             # cmpi.w #$43,2(a0)   facing left?
+    a.bcc_s(0x6D, 'DR_GF')                  # blt
+    a.w(0x0640, 0x0043)                     # addi.w #$43,d0
+    a.L('DR_GF')
+    a.w(0x3140, 0x0002)                     # move.w d0,2(a0)
+    a.jsr(0x27A2)
+    a.w(0x301F, 0x205F, 0x3140, 0x0002, 0x4E75)   # restore frame / a0
+    a.L('DR_PLAIN')
 a.jmp(0x27A2)
 a.L('DR_HURT')
 a.w(0x2F08)                                 # move.l a0,-(sp)

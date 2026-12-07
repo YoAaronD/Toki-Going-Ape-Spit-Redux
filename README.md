@@ -8,7 +8,7 @@ A gameplay patch for **Toki: Going Ape Spit** on the Sega Mega Drive / Genesis. 
 |---|---|---|
 | Walk speed | 1.0 px/frame | 1.5 px/frame (shoes and underwater still add ×1.5 on top) |
 | Walk animation | fixed rate | sped up to match the walk speed (no foot sliding) |
-| Running | — | tap left or right twice (second tap within 0.2 s) and hold to run at 2.25 px/frame; letting go or taking a hit ends it. Shoes stack on top (`RUN`, `RUN_SPEED`, `RUN_WINDOW`) |
+| Running | — | tap left or right twice (second tap within 0.2 s) and hold to run at 2.25 px/frame; letting go or taking a hit ends it. Shoes stack on top. Toki drops to all fours and gallops (the crawl frames `$10`–`$14`, one every 4 ticks), and holds a stretched pose (`$13`) in the air (`RUN`, `RUN_SPEED`, `RUN_WINDOW`, `RUN_GALLOP`) |
 | Health | one hit kills | enemies and projectiles: dies on the **3rd** hit in a life; hearts carry over between stage sections and levels; when you lose a life they stay as they were through the death animation and refill when you respawn |
 | After a hit | — | **5 s** of invincibility, with Toki blinking, plus the enemy apes' "oof" (voice 3) |
 | Knockback | — | hops away from the hit, tumbling through two poses from the death animation, and control comes back on landing (no knockback underwater) |
@@ -32,8 +32,8 @@ Or pick the patch for your ROM and apply it yourself with any IPS patcher (Float
 
 | Your ROM | CRC32 | Patch | Patched CRC32 |
 |---|---|---|---|
-| Toki - Going Ape Spit (USA, Europe) | `7362C3F4` | `patch/Toki Redux - Toki - Going Ape Spit (USA, Europe).ips` | `8F0682AA` |
-| JuJu Densetsu (Japan) (En) | `D09B1EF1` | `patch/Toki Redux - JuJu Densetsu (Japan) (En).ips` | `952C9A08` |
+| Toki - Going Ape Spit (USA, Europe) | `7362C3F4` | `patch/Toki Redux - Toki - Going Ape Spit (USA, Europe).ips` | `FBCC217A` |
+| JuJu Densetsu (Japan) (En) | `D09B1EF1` | `patch/Toki Redux - JuJu Densetsu (Japan) (En).ips` | `B63EE7AB` |
 
 Each release also has a `(no save)` patch, the same thing without the battery save. The online patcher has checkboxes for the battery save and running.
 
@@ -52,7 +52,7 @@ The script recognises the release by its CRC32. Addresses in `build_patch.py` ar
 All the settings are at the top of `build_patch.py`. The heart artwork is in `heart_art.py` as a 16×16 grid of palette indices, so it's easy to edit by hand. Set `LIFE_ICON = 'banana'` to use the game's banana sprite instead.
 
 
-`SAVES`, `RUN`, `RUN_SPEED`, `RUN_WINDOW`, `FIX_BOUNCE_SLOPE`, `TIMER`, `MONKEY_BIZ`, `DOUBLE_JUMP`, `SPIKES_HURT`, `PIT_LINE`, `LIFE_ICON`, `HUD_COL`, `HURT_VOICE`, `WALK_SPEED`, `MAX_HITS`, `IFRAMES`, `HURT_SFX`, `SPIKE_BOUNCE`, `KNOCK_HOP`, `KNOCK_TIME`, `KNOCK_POSE2`, `KNOCK_MIN`, `STAR_TIME`, `SHOES_TIME`, `WEAPON_TIME`
+`SAVES`, `RUN`, `RUN_SPEED`, `RUN_WINDOW`, `RUN_GALLOP`, `FIX_BOUNCE_SLOPE`, `TIMER`, `MONKEY_BIZ`, `DOUBLE_JUMP`, `SPIKES_HURT`, `PIT_LINE`, `LIFE_ICON`, `HUD_COL`, `HURT_VOICE`, `WALK_SPEED`, `MAX_HITS`, `IFRAMES`, `HURT_SFX`, `SPIKE_BOUNCE`, `KNOCK_HOP`, `KNOCK_TIME`, `KNOCK_POSE2`, `KNOCK_MIN`, `STAR_TIME`, `SHOES_TIME`, `WEAPON_TIME`
 
 Settings can also be overridden from the environment as `REDUX_<NAME>`, for example `REDUX_TIMER=False`.
 
@@ -111,9 +111,9 @@ New code lives in free space at `$7D600` (the ROM is `$FF`-padded from `$7D5B2`)
 | (`TIMER=False`) | `$11DEC` stops the countdown, `$11C60` draws the hearts in place of the clock, `$562C` / `$5654` blank `TIME` / `x:xx` |
 | `$11F7E` | time over → kill (also resets hits; unreachable now) |
 | `$A1B8` | per-frame tick: i-frame blink, knockback timer |
-| `$9EA6` | animation select: keeps tileset 3 loaded during knockback |
+| `$9EA6` | animation select: keeps tileset 3 loaded during knockback, and tileset 1 (all-fours) while running on the walk table |
 | `$9F3E` | walk animation rate (only while the d-pad is held, so the standing pose stays put) |
-| `$A312` | player sprite draw: swaps in the tumble pose (`$29` → `$2C`, mirrored `$6C` / `$6F`) **only while drawing**, so terrain collision keeps using the normal frame's box |
+| `$A312` | player sprite draw: swaps in the tumble pose (`$29` → `$2C`, mirrored `$6C` / `$6F`) or, while running, the gallop frame, **only while drawing**, so terrain collision keeps using the normal frame's box |
 | `$A2B2` / `$A2C4` / `$11380` | power-up durations |
 
 The original kill routine is `$ABF0`.
