@@ -96,7 +96,8 @@ a{color:var(--yellow)}
       <li>Star, shoes and spit weapons last twice as long.</li>
       <li>Tap left or right twice to run (optional).</li>
       <li>Monkey Biz on the title menu: a practice mode with the game's hidden stage and weapon select.</li>
-      <li>Battery save (optional): CONTINUE from the furthest section you've reached, and Monkey Biz only warps to places you've been.</li>
+      <li>Battery save (optional): CONTINUE from the furthest section you've reached.</li>
+      <li>Monkey Biz can warp to any section or straight to a stage's boss.</li>
       <li>Fixes the original game's crash when the bounce shot is fired on a slope.</li>
     </ul>
   </section>
@@ -112,7 +113,7 @@ const PAL = {3:'#ee4500',4:'#cecece',9:'#422000',5:'#000'};
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const OPT_HELP = ['CONTINUE on the title menu; Monkey Biz only warps to places you have reached. Works on EverDrive, MiSTer, emulators and repro carts with save RAM.',
+const OPT_HELP = ['Saves your furthest section; CONTINUE appears on the title menu once there is a save. Works on EverDrive, MiSTer, emulators and repro carts with save RAM.',
                   'Tap left or right twice to run.'];
 let lastFile = null;
 $('opts').innerHTML = OPTIONS.map((o, i) =>
