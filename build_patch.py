@@ -641,6 +641,36 @@ if MONKEY_BIZ:
     a.l(0x0000C79A); a.w(0x8000, 0x000F, len(_mb_rows) - 1)
     a.b += b' ' * (16 * len(_mb_rows))
     a.L('MBM_ANAMES'); a.b += b''.join(n.ljust(6).encode('ascii') for n in MB_AREAS)
+    # the HUD's weapon icons: 24 tiles at the head of the block at $57AA2 (tiles $5C0-$5D7 in play),
+    # uploaded to the same VRAM slots (unused on the title) with the stage 1 HUD colours in palette line 2
+    _icons = _decomp(_src, T(0x57AA2))[:24 * 32] if _src else bytes(24 * 32)
+    a.L('MBM_ICONS'); a.b += _icons
+    a.L('MBM_IPAL'); a.w(0x000, 0x0EE, 0x08E, 0x04E, 0xCCC, 0x000, 0x4AC, 0x28A, 0x068, 0x024, 0x4AC, 0x068, 0x002, 0x0EE, 0x08E, 0x0A0)
+    a.L('MBM_ITAB')                         # per weapon: 2x2 tile words, row by row (as the HUD table at $57F2)
+    for t in (None, 0x5D4, 0x5C0, 0x5D0, 0x5CC, 0x5C8, 0x5C4):
+        a.w(*((0, 0, 0, 0) if t is None else (0xC000 | t, 0xC000 | (t + 2), 0xC000 | (t + 1), 0xC000 | (t + 3))))
+    def _vdpw(addr): return 0x40000000 | ((addr & 0x3FFF) << 16) | (addr >> 14)
+    _ICON_AT = 0xC79A + 4 * 0x80 + 17 * 2   # WEAPON row, just right of the name
+    a.L('MBM_PUTICON')                      # a0 -> 4 tile words
+    a.w(0x40E7, 0x46FC, 0x2700)             # move sr,-(sp) / move #$2700,sr
+    a.w(0x23FC); a.l(_vdpw(_ICON_AT)); a.l(0xC00004)
+    a.w(0x33D8); a.l(0xC00000); a.w(0x33D8); a.l(0xC00000)
+    a.w(0x23FC); a.l(_vdpw(_ICON_AT + 0x80)); a.l(0xC00004)
+    a.w(0x33D8); a.l(0xC00000); a.w(0x33D8); a.l(0xC00000)
+    a.w(0x46DF, 0x4E75)                     # move (sp)+,sr / rts
+    a.L('MBM_LOADICONS')                    # tiles + colours, when the screen opens
+    a.w(0x48E7, 0x80C0)                     # movem.l d0/a0-a1,-(sp)
+    a.lea_lab('MBM_IPAL', 0)
+    a.w(0x43F9); a.l(0xFFF040); a.w(0x700F) # palette buffer line 2 (unused on the title)
+    a.L('ML_P'); a.w(0x32D8); a.dbf(0, 'ML_P')
+    a.w(0x40E7, 0x46FC, 0x2700)
+    a.w(0x23FC); a.l(_vdpw(0x5C0 * 32)); a.l(0xC00004)
+    a.lea_lab('MBM_ICONS', 0)
+    a.w(0x303C, 24 * 8 - 1)                 # move.w #191,d0
+    a.L('ML_T'); a.w(0x23D8); a.l(0xC00000); a.dbf(0, 'ML_T')
+    a.w(0x46DF)
+    a.w(0x4CDF, 0x0301)
+    a.w(0x4E75)
     a.L('MBM_WNAMES'); a.b += b''.join(n.ljust(6).encode('ascii') for n in MB_WEAPONS)
     a.L('MBM_DRAW')                         # build the screen text in RAM and draw it
     a.w(0x48E7, 0xC0C0)                     # movem.l d0-d1/a0-a1,-(sp)
@@ -658,6 +688,9 @@ if MONKEY_BIZ:
         a.L('MD_N%d' % row); a.w(0x12D8); a.dbf(0, 'MD_N%d' % row)
     a.w(0x43F9); a.l(MBM_BUF)
     a.jsr(0x30B2)                           # draw text descriptor (a1)
+    a.w(0x7000, 0x1039); a.l(MBM_WPN); a.w(0xE748)   # weapon * 8
+    a.lea_lab('MBM_ITAB', 0); a.w(0xD0C0)
+    a.bcc_w(BSR, 'MBM_PUTICON')
     a.w(0x4CDF, 0x0303)
     a.w(0x4E75)
 
@@ -677,6 +710,7 @@ if MONKEY_BIZ:
     a.w(0x13FC, 0x0001); a.l(MBM_ON)
     a.w(0x4279); a.l(0xFF0238)              # cursor on STAGE
     a.w(0x33FC, 0x0005); a.l(MENU_N)        # 5 rows
+    a.bcc_w(BSR, 'MBM_LOADICONS')
     a.bcc_w(BSR, 'MBM_DRAW')
     a.bcc_w(BRA, 'MI_X')
     a.L('MI_ORIG')
@@ -721,6 +755,8 @@ if MONKEY_BIZ:
     a.bcc_w(BRA, 'MI_X')
     a.L('MI_EXIT')                          # back to the main menu
     a.w(0x4239); a.l(MBM_ON)
+    a.lea_lab('MBM_ITAB', 0)                # weapon 0 = no icon: clears it
+    a.bcc_w(BSR, 'MBM_PUTICON')
     a.lea_lab('MBM_BLANK', 1)
     a.jsr(0x30B2)
     a.bcc_w(BSR, 'MENUSEL')                 # main menu text -> a1

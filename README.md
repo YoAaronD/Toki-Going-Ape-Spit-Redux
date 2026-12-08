@@ -14,7 +14,7 @@ A gameplay patch for **Toki: Going Ape Spit** on the Sega Mega Drive / Genesis. 
 | Knockback | — | hops away from the hit, tumbling through two poses from the death animation, and control comes back on landing (no knockback underwater) |
 | Double jump | — | optional: one extra jump in mid-air, recharged on landing (`DOUBLE_JUMP`, off by default) |
 | Battery save | — | the game saves to cartridge save RAM whenever you reach a new section. Once there's a save, **CONTINUE** appears at the top of the title menu and starts from the furthest section you've reached, with that section's score and lives (never fewer than a new game's). Boss arenas don't move the save. 1-player games only; Monkey Biz runs and the demo never save. Works anywhere that supports Mega Drive save RAM: EverDrive, MiSTer, emulators, repro carts with SRAM. Without save RAM the game plays as before (`SAVES`). |
-| Monkey Biz | — | practice mode on the title menu (just above OPTIONS). Its own screen: **STAGE** 1–9, **AREA** 1/2/3/**BOSS** (the boss arena is each stage's hidden 4th start point), **WEAPON** (NORMAL, BOUNCE, BIG, FLAME, 3-WAY, WIDE, BURST), START, EXIT. Up/down picks a row, left/right changes it (Start/A/C also steps a value), B goes back. Practice runs never save and don't set the top score or enter the ranking |
+| Monkey Biz | — | practice mode on the title menu (just above OPTIONS). Its own screen: **STAGE** 1–9, **AREA** 1/2/3/**BOSS** (the boss arena is each stage's hidden 4th start point), **WEAPON** (NORMAL, BOUNCE, BIG, FLAME, 3-WAY, WIDE, BURST, shown with the HUD's weapon icon), START, EXIT. Up/down picks a row, left/right changes it (Start/A/C also steps a value), B goes back. Practice runs never save and don't set the top score or enter the ranking |
 | Spikes and pits | instant death | still instant death (optional `SPIKES_HURT`: visible spikes cost a heart and bounce you, and a deadly floor below the top of the HUD still counts as a pit) |
 | Star / shoes | 1024 frames | 2048 frames |
 | Spit weapons | 40 ticks | 80 ticks |
@@ -32,8 +32,8 @@ Or pick the patch for your ROM and apply it yourself with any IPS patcher (Float
 
 | Your ROM | CRC32 | Patch | Patched CRC32 |
 |---|---|---|---|
-| Toki - Going Ape Spit (USA, Europe) | `7362C3F4` | `patch/Toki Redux - Toki - Going Ape Spit (USA, Europe).ips` | `2611BD37` |
-| JuJu Densetsu (Japan) (En) | `D09B1EF1` | `patch/Toki Redux - JuJu Densetsu (Japan) (En).ips` | `C0150267` |
+| Toki - Going Ape Spit (USA, Europe) | `7362C3F4` | `patch/Toki Redux - Toki - Going Ape Spit (USA, Europe).ips` | `35BE558F` |
+| JuJu Densetsu (Japan) (En) | `D09B1EF1` | `patch/Toki Redux - JuJu Densetsu (Japan) (En).ips` | `B1C4CB76` |
 
 Each release also has a `(no save)` patch, the same thing without the battery save. The online patcher has checkboxes for the battery save and running.
 
