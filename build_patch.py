@@ -40,6 +40,12 @@ RUN_PREV, RUN_LAST, RUN_T, RUN_ON = 0xFFE004, 0xFFE005, 0xFFE006, 0xFFE007   # f
 RUN_PH      = 0xFFE008     # word: gallop animation tick
 MENU_HAS    = 0xFFE00B     # byte: title menu has CONTINUE
 MENU_N      = 0xFFE00C     # word: title menu item count (= idle demo index)
+MBM_ON      = 0xFFE00E     # byte: Monkey Biz screen open
+MBM_STG, MBM_AREA, MBM_WPN, MBM_PEND = 0xFFE060, 0xFFE061, 0xFFE062, 0xFFE063   # choices; PEND = start pending
+MBM_SAVEC, MBM_SAVEN = 0xFFE064, 0xFFE066   # main menu cursor / item count while the Monkey Biz screen is open
+MBM_BUF     = 0xFFE070     # 154 bytes: Monkey Biz screen text (descriptor + 9 rows x 16)
+MB_WEAPONS  = ['NORMAL', 'BOUNCE', 'BIG', 'FLAME', '3-WAY', 'WIDE', 'BURST']   # $FF1B89 = 0-6
+MB_AREAS    = ['1', '2', '3', 'BOSS']   # area 4 = the stage's boss arena (4th start point, flag $0100)
 RUN_GALLOP  = opt('RUN_GALLOP', True)   # draw the run with the all-fours frames $10-$14 (tileset 1)
 GALLOP_TICKS = 4           # ticks per gallop frame (fixed: the code divides with lsr #2)
 WALK_SPEED  = 0x00018000   # 16.16 px/frame. Original = $00010000 (1.0). 1.5x = $18000
@@ -68,7 +74,6 @@ SV_STATE    = 0xFFE002     # byte: 0 save not read yet, 1 save RAM present, 2 no
 SV_BUF      = 0xFFE010     # 80 bytes: 'TOKI', ver, has-continue, visited bits (long), checkpoint record (68), checksum (word)
 SRAM        = 0x200001     # odd bytes
 LIFE_ICON   = opt('LIFE_ICON', 'heart')      # 'heart' (custom art in heart_art.py) or 'banana' (fruit frame $231)
-MB_GATE     = opt('MB_GATE', False)     # with SAVES: Monkey Biz only warps to sections you've entered
 SAVES       = opt('SAVES', True)        # battery save (SRAM): CONTINUE on the title menu, Monkey Biz only warps to places you've been
 FIX_BOUNCE_SLOPE = opt('FIX_BOUNCE_SLOPE', True)  # False: keep the original bounce-shot-on-a-slope ADDRESS ERROR crash
 TIMER       = opt('TIMER', True)         # keep the level timer (time over = death, which also refills hearts)
@@ -593,6 +598,15 @@ a.L('MENUDEMO')                             # $7792: idle demo index = item coun
 a.w(0x33F9); a.l(MENU_N); a.l(0xFF0238)     # move.w MENU_N,($FF0238).l
 a.w(0x4E75)
 a.L('MENU')                                 # replaces the title menu dispatch at $78A8
+if MONKEY_BIZ:
+    a.w(0x4A39); a.l(MBM_ON)                # Monkey Biz screen: START was chosen
+    a.bcc_s(BEQ, 'MN_MAIN')
+    a.w(0x4239); a.l(MBM_ON)
+    a.w(0x0239, 0x003C); a.l(MB_FLAG)       # andi.b #$3C,MB_FLAG   (no cheat bits, no continue)
+    a.w(0x0039, 0x0080); a.l(MB_FLAG)       # ori.b #$80,MB_FLAG    Monkey Biz run
+    a.w(0x13FC, 0x0001); a.l(MBM_PEND)      # start at the chosen place
+    a.jmp(0x78C8)                           # 1 player start
+    a.L('MN_MAIN')
 a.w(0x3039); a.l(0xFF0238)                  # move.w ($FF0238).l,d0
 a.w(0xB079); a.l(MENU_N)                    # cmp.w MENU_N,d0   idle demo?
 a.bcc_s(BNE, 'MN_NOTDEMO')
@@ -602,7 +616,7 @@ a.w(0x0839, 0x0007); a.l(MB_FLAG)           # btst #7,(MB_FLAG).l   coming from 
 a.bcc_s(BEQ, 'MN_GO')
 a.w(0x0239, 0x003C); a.l(MB_FLAG)           # andi.b #$3C,(MB_FLAG).l   level/weapon select, MB, continue off
 a.L('MN_GO')
-_act = {'1P': (None, 0x78C8), 'CONT': (0x40, 0x78C8), '2P': (None, 0x78E4), 'MB': (0x83, 0x78C8), 'OPT': (None, 0x7900)}
+_act = {'1P': (None, 0x78C8), 'CONT': (0x40, 0x78C8), '2P': (None, 0x78E4), 'MB': (0x80, 0x78C8), 'OPT': (None, 0x7900)}
 def dispatch(items, tag):
     for _i, _k in enumerate(items):
         a.w(0x0C40, _i)                     # cmpi.w #i,d0
@@ -617,13 +631,106 @@ a.bcc_w(BNE, 'MN_C')
 dispatch(MENU_PLAIN, 'P')
 a.L('MN_C')
 dispatch(MENU_CONT, 'C')
-a.L('SUBMAX')                               # pause select sub-stage limit ($968C): Monkey Biz reaches the boss arena
-a.w(0x7202)                                 # moveq #2,d1   (original: sub-stages 1-3)
-a.w(0x0839, 0x0007); a.l(MB_FLAG)           # btst #7,MB_FLAG
-a.bcc_s(BEQ, 'SM_X')
-a.w(0x7203)                                 # moveq #3,d1   sub-stage 4 = boss
-a.L('SM_X')
-a.w(0x4E75)
+if MONKEY_BIZ:
+    # ---- Monkey Biz screen (title menu state $18, hooked at the Start check $783A)
+    _mb_rows = ['  STAGE', '', '  AREA', '', '  WEAPON', '', '  START', '', '  EXIT']
+    a.L('MBM_TPL')
+    a.l(0x0000C79A); a.w(0x8000, 0x000F, len(_mb_rows) - 1)
+    a.b += b''.join(text_row(t) for t in _mb_rows)
+    a.L('MBM_BLANK')                        # clears all 9 rows (the main menu is shorter)
+    a.l(0x0000C79A); a.w(0x8000, 0x000F, len(_mb_rows) - 1)
+    a.b += b' ' * (16 * len(_mb_rows))
+    a.L('MBM_ANAMES'); a.b += b''.join(n.ljust(6).encode('ascii') for n in MB_AREAS)
+    a.L('MBM_WNAMES'); a.b += b''.join(n.ljust(6).encode('ascii') for n in MB_WEAPONS)
+    a.L('MBM_DRAW')                         # build the screen text in RAM and draw it
+    a.w(0x48E7, 0xC0C0)                     # movem.l d0-d1/a0-a1,-(sp)
+    a.lea_lab('MBM_TPL', 0)
+    a.w(0x43F9); a.l(MBM_BUF)
+    a.w(0x704C)                             # moveq #76,d0   (77 words)
+    a.L('MD_CP'); a.w(0x32D8); a.dbf(0, 'MD_CP')             # move.w (a0)+,(a1)+
+    a.w(0x1039); a.l(MBM_STG); a.w(0x0600, 0x0031)           # stage + '1'
+    a.w(0x13C0); a.l(MBM_BUF + 10 + 0 * 16 + 10)
+    for lab, var, row in (('MBM_ANAMES', MBM_AREA, 2), ('MBM_WNAMES', MBM_WPN, 4)):
+        a.lea_lab(lab, 0)
+        a.w(0x7000, 0x1039); a.l(var); a.w(0xC0FC, 0x0006, 0xD0C0)   # moveq #0,d0 / move.b var,d0 / mulu #6,d0 / adda.w d0,a0
+        a.w(0x43F9); a.l(MBM_BUF + 10 + row * 16 + 10)
+        a.w(0x7005)
+        a.L('MD_N%d' % row); a.w(0x12D8); a.dbf(0, 'MD_N%d' % row)
+    a.w(0x43F9); a.l(MBM_BUF)
+    a.jsr(0x30B2)                           # draw text descriptor (a1)
+    a.w(0x4CDF, 0x0303)
+    a.w(0x4E75)
+
+    a.L('MBM_INPUT')                        # replaces jsr $7B00 (title menu Start check)
+    a.w(0x48E7, 0xE0C0)                     # movem.l d0-d2/a0-a1,-(sp)
+    a.w(0x4A39); a.l(MBM_ON)
+    a.bcc_w(BNE, 'MI_ON')
+    # main menu: Start on MONKEY BIZ opens the screen
+    a.w(0x0839, 0x0007); a.l(0xFFF4E1)      # btst #7,(pressed).l   Start
+    a.bcc_w(BEQ, 'MI_ORIG')
+    a.w(0x7002); a.w(0xD039); a.l(MENU_HAS) # moveq #2,d0 / add.b MENU_HAS,d0   MONKEY BIZ row
+    a.w(0xB079); a.l(0xFF0238)              # cmp.w cursor,d0
+    a.bcc_w(BNE, 'MI_ORIG')
+    a.w(0x700D); a.jsr(0x40BC)              # select sound
+    a.w(0x33F9); a.l(0xFF0238); a.l(MBM_SAVEC)
+    a.w(0x33F9); a.l(MENU_N); a.l(MBM_SAVEN)
+    a.w(0x13FC, 0x0001); a.l(MBM_ON)
+    a.w(0x4279); a.l(0xFF0238)              # cursor on STAGE
+    a.w(0x33FC, 0x0005); a.l(MENU_N)        # 5 rows
+    a.bcc_w(BSR, 'MBM_DRAW')
+    a.bcc_w(BRA, 'MI_X')
+    a.L('MI_ORIG')
+    a.w(0x4CDF, 0x0307)
+    a.jmp(0x7B00)
+    a.L('MI_ON')                            # Monkey Biz screen open
+    a.w(0x0839, 0x0004); a.l(0xFFF4E1)      # B: back
+    a.bcc_w(BNE, 'MI_EXIT')
+    a.w(0x3039); a.l(0xFF0238)              # d0 = row
+    a.w(0x1239); a.l(0xFFF4E1)
+    a.w(0x0201, 0x00E0)                     # Start / A / C pressed?
+    a.bcc_s(BEQ, 'MI_LR')
+    a.w(0x0C40, 0x0003)
+    a.bcc_s(BNE, 'MI_NS')
+    a.w(0x700D); a.jsr(0x40BC)              # START: select sound, fade, then MENU starts the game
+    a.w(0x33FC, 0x001C); a.l(0xFF00F0)
+    a.bcc_w(BRA, 'MI_X')
+    a.L('MI_NS')
+    a.w(0x0C40, 0x0004)
+    a.bcc_w(BEQ, 'MI_EXIT')
+    a.w(0x7201)                             # on a value row: step it forward
+    a.bcc_s(BRA, 'MI_STEP')
+    a.L('MI_LR')
+    a.w(0x3239); a.l(0xFFF4E8)              # left/right pressed: -1/0/+1
+    a.bcc_w(BEQ, 'MI_X')
+    a.L('MI_STEP')                          # d0 = row, d1 = step
+    for row, var, n in ((0, MBM_STG, 9), (1, MBM_AREA, len(MB_AREAS)), (2, MBM_WPN, len(MB_WEAPONS))):
+        a.w(0x0C40, row)
+        a.bcc_s(BNE, 'MI_R%d' % row)
+        a.w(0x1439); a.l(var); a.w(0xD401)  # move.b var,d2 / add.b d1,d2
+        a.bcc_s(BPL, 'MI_P%d' % row)
+        a.w(0x7400 | (n - 1))               # below 0: wrap to the last
+        a.L('MI_P%d' % row)
+        a.w(0x0C02, n)                      # cmpi.b #n,d2
+        a.bcc_s(0x6D, 'MI_S%d' % row)       # blt
+        a.w(0x7400)
+        a.L('MI_S%d' % row)
+        a.w(0x13C2); a.l(var)
+        a.bcc_w(BSR, 'MBM_DRAW')
+        a.bcc_w(BRA, 'MI_X')
+        a.L('MI_R%d' % row)
+    a.bcc_w(BRA, 'MI_X')
+    a.L('MI_EXIT')                          # back to the main menu
+    a.w(0x4239); a.l(MBM_ON)
+    a.lea_lab('MBM_BLANK', 1)
+    a.jsr(0x30B2)
+    a.bcc_w(BSR, 'MENUSEL')                 # main menu text -> a1
+    a.jsr(0x30B2)
+    a.w(0x33F9); a.l(MBM_SAVEC); a.l(0xFF0238)
+    a.w(0x33F9); a.l(MBM_SAVEN); a.l(MENU_N)
+    a.L('MI_X')
+    a.w(0x4CDF, 0x0307)                     # movem.l (sp)+,d0-d2/a0-a1
+    a.w(0x4E75)
+
 a.L('TOPSCORE')                             # replaces move.l ($FF000A).l,d0 at $9762
 a.w(0x0839, 0x0007); a.l(MB_FLAG)           # btst #7,(MB_FLAG).l
 a.bcc_s(BNE, 'TS_SKIP')
@@ -755,7 +862,7 @@ if SAVES:
     a.L('SC_OUT')
     a.w(0x4E75)
 
-    a.L('CONTLOAD')                         # game start ($9236): CONTINUE -> load the saved record first
+    a.L('CONTLOAD')                         # CONTINUE -> load the saved record first
     a.w(0x08B9, 0x0006); a.l(MB_FLAG)       # bclr #6,MB_FLAG
     a.bcc_s(BEQ, 'CL_GO')
     a.w(0x48E7, 0xC0C0)                     # movem.l d0-d1/a0-a1,-(sp)
@@ -775,51 +882,21 @@ if SAVES:
     a.L('CL_GO')
     a.jmp(0x11FAC)
 
-    a.L('GATE')                             # Monkey Biz stage select ($96B8): only sections you've entered
-    a.w(0x0839, 0x0007); a.l(MB_FLAG)
-    a.bcc_w(BEQ, 'GT_FIN')                  # the game's own level-select cheat stays unrestricted
-    a.w(0x48E7, 0xFCC0)                     # movem.l d0-d5/a0-a1,-(sp)
-    a.bcc_w(BSR, 'SV_ENSURE')
-    a.w(0x0C39, 0x0001); a.l(SV_STATE)
-    a.bcc_w(BNE, 'GT_X')                    # no save RAM: everything open
-    a.w(0x7000, 0x1039); a.l(0xFF1B8A); a.w(0xE548)          # d0 = stage*4
-    a.w(0x7200, 0x1239); a.l(0xFF1B8B); a.w(0xD041)          #    + sub   (slot 0-35; sub 3 = boss)
-    a.w(0x3439); a.l(0xFFF4E6); a.w(0xD479); a.l(0xFFF4E8)   # d2 = direction pressed
-    a.w(0x2239); a.l(SV_BUF + 6); a.w(0x08C1, 0x0000)        # d1 = visited | 1-1
-    a.w(0x7623)                             # moveq #35,d3
-    a.L('GT_LP')
-    a.w(0x3800, 0x0244, 0x0003)             # move.w d0,d4 / andi.w #3,d4   sub
-    a.w(0x0C44, 0x0003)                     # cmpi.w #3,d4
-    a.bcc_s(BEQ, 'GT_FOUND')                # boss arenas are always open
-    a.w(0x3800, 0xE444, 0xC8FC, 0x0003)     # move.w d0,d4 / asr.w #2,d4 / mulu #3,d4   stage*3
-    a.w(0x3A00, 0x0245, 0x0003, 0xD845)     # move.w d0,d5 / andi.w #3,d5 / add.w d5,d4  (d5 saved below)
-    a.w(0x0901)                             # btst d4,d1
-    a.bcc_s(BNE, 'GT_FOUND')
-    a.w(0x4A42)                             # tst.w d2
-    a.bcc_s(BMI, 'GT_DEC')
-    a.w(0x5240, 0x0C40, 36)                 # addq.w #1,d0 / cmpi.w #36,d0
-    a.bcc_s(BNE, 'GT_NX')
-    a.w(0x7000)
-    a.bcc_s(BRA, 'GT_NX')
-    a.L('GT_DEC')
-    a.w(0x5340)                             # subq.w #1,d0
-    a.bcc_s(BPL, 'GT_NX')
-    a.w(0x7023)                             # moveq #35,d0
-    a.L('GT_NX')
-    a.dbf(3, 'GT_LP')
-    a.w(0x7000)
-    a.L('GT_FOUND')
-    a.w(0x3200, 0xE440)                     # move.w d0,d1 / asr.w #2,d0
-    a.w(0x13C0); a.l(0xFF1B8A)              # stage
-    a.w(0x0241, 0x0003)                     # andi.w #3,d1
-    a.w(0x13C1); a.l(0xFF1B8B)              # sub
-    a.L('GT_X')
-    a.w(0x4CDF, 0x033F)                     # movem.l (sp)+,d0-d5/a0-a1
-    a.L('GT_FIN')
-    a.w(0x0079, 0x2200); a.l(0xFF00E6)      # ori.w #$2200,($FF00E6).l   (replaced instruction)
-    a.w(0x4E75)
 
-if RUN or SAVES:
+if MONKEY_BIZ or SAVES:
+    a.L('STARTLOAD')                        # game start ($9236), just before the game loads the checkpoint record
+    if MONKEY_BIZ:
+        a.w(0x4A39); a.l(MBM_PEND)
+        a.bcc_s(BEQ, 'SL_C')
+        a.w(0x13F9); a.l(MBM_STG); a.l(0xFF1BD4 + 6)    # record: stage
+        a.w(0x13F9); a.l(MBM_AREA); a.l(0xFF1BD4 + 7)   #         area (3 = boss arena)
+        a.w(0x4279); a.l(0xFF1BD4 + 22)                 #         from its start point
+        a.jmp(0x11FAC)
+        a.L('SL_C')
+    if SAVES: a.bcc_w(BRA, 'CONTLOAD')
+    else: a.jmp(0x11FAC)
+
+if RUN or SAVES or MONKEY_BIZ:
     a.L('FRAMEHOOK')                        # $91B0: once per frame of the 1P/2P game loop
     a.w(0x48E7, 0xF8F0)                     # movem.l d0-d4/a0-a3,-(sp)
     if RUN:   # double-tap detector, timed in frames
@@ -848,6 +925,15 @@ if RUN or SAVES:
         a.bcc_s(BEQ, 'FH_RD')
         a.w(0x5239); a.l(RUN_T)
         a.L('FH_RD')
+    if MONKEY_BIZ:   # Monkey Biz start: hand over the chosen weapon once play begins
+        a.w(0x4A39); a.l(MBM_PEND)
+        a.bcc_s(BEQ, 'FH_NW')
+        a.w(0x0C79, 0x0028); a.l(0xFF00F0)  # playing?
+        a.bcc_s(BNE, 'FH_NW')
+        a.w(0x4239); a.l(MBM_PEND)
+        a.w(0x13F9); a.l(MBM_WPN); a.l(0xFF1B89)
+        a.w(0x13FC, 0x001E); a.l(0xFF1B88)  # same timer the game's weapon select gives
+        a.L('FH_NW')
     if SAVES:
         a.bcc_w(BSR, 'SAVEBODY')
     a.w(0x4CDF, 0x0F1F)                     # movem.l (sp)+,d0-d4/a0-a3
@@ -888,13 +974,12 @@ patches = [
        (0x7792, '33FC000300FF0238', jsr_b(L['MENUDEMO']) + b'\x4E\x71', 'idle demo: menu index after the last item'),
        (0x7CBE, '6A00000470020C4000036B0000047000', jsr_b(L['MENUWRAP']) + b'\x4E\x71' * 5, 'title cursor wraps at the item count'),
        (0x78A8, '303900FF0238', jmp_b(L['MENU']), 'title menu dispatch')] if (MONKEY_BIZ or SAVES) else []),
-    *([(0x968C, '323900FF1BB87202', jsr_b(L['SUBMAX']) + b'\x4E\x71', 'Monkey Biz: pause select reaches sub-stage 4 (boss)')] if MONKEY_BIZ else []),
     *([(0x9762, '203900FF000A', jsr_b(L['TOPSCORE']), 'Monkey Biz: no top score'),
        (0x8E14, '223900FF1B7E', jsr_b(L['RANKCHK']), 'Monkey Biz: no ranking entry')] if MONKEY_BIZ else []),
     (0x93FA, '4EB900012276', jsr_b(L['RESPAWN']), 'death -> respawn: refill hearts'),
-    *([(0x91B0, '4DF9000091C4', jsr_b(L['FRAMEHOOK']), 'game loop, every frame: run detector, save on reaching a new section')] if (RUN or SAVES) else []),
-    *([(0x9236, '4EB900011FAC', jsr_b(L['CONTLOAD']), 'game start: CONTINUE loads the saved record')] if SAVES else []),
-    *([(0x96B8, '0079220000FF00E6', jsr_b(L['GATE']) + b'\x4E\x71', 'Monkey Biz stage select: visited sections only')] if (SAVES and MONKEY_BIZ and MB_GATE) else []),
+    *([(0x91B0, '4DF9000091C4', jsr_b(L['FRAMEHOOK']), 'game loop, every frame: run detector, Monkey Biz weapon, save on reaching a new section')] if (RUN or SAVES or MONKEY_BIZ) else []),
+    *([(0x9236, '4EB900011FAC', jsr_b(L['STARTLOAD']), 'game start: Monkey Biz start position / CONTINUE record')] if (SAVES or MONKEY_BIZ) else []),
+    *([(0x783A, '4EB900007B00', jsr_b(L['MBM_INPUT']), 'title menu: the Monkey Biz screen')] if MONKEY_BIZ else []),
     *([(0xEBFE, 'EA4A343B203E', jsr_b(L['BOUNCEANG']), 'fix: bounce shot on a slope (address error)')] if FIX_BOUNCE_SLOPE else []),
     *([] if TIMER else [(0x11DEC, '4A39', bytes.fromhex('4E75'), 'timer countdown disabled (rts)')]),
     (0xA2B2, '0400', struct.pack('>H', SHOES_TIME), 'shoes duration'),
